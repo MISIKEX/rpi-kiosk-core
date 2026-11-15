@@ -13,6 +13,8 @@ Ez a repository a kioszkrendszer **egyetlen aktívan karbantartott forrása**.
 
 ## Gyors telepítés
 
+A következő parancs a fent megjelölt Raspberry Pi célgépre való; a fejlesztői munkaállomáson ne futtasd.
+
 A telepítő ideiglenes könyvtárba klónozza a projektet. A futás végén a teljes forráskönyvtár automatikusan törlődik:
 
 ```bash
@@ -103,11 +105,13 @@ A TEMP könyvtár törlődik. Csak a működéshez szükséges, név szerint kez
 
 Sikertelen telepítési lépésnél a hiba részletei a `~/rpi-kiosk-install-error.log` fájlba kerülnek. Sikeres telepítés nem hagy telepítési naplót.
 
-## Helyi fejlesztés natív WSL-ben
+## Helyi fejlesztés natív Ubuntun
 
-A fejlesztői munkafa `/home/codex/projects/rpi-kiosk-core` az `Ubuntu-26.04` alatt. Git-, Bash-, Python- és statikus ellenőrzéseket natív Linux-eszközökkel futtass; a Windows-native Codex Desktopból a `C:\- CODEX\RENDSZER\WSL.ps1` indító ezt a `-WorkingDirectory` értéket használja. A meglévő Windows-kapcsolatok megmaradnak, automatikus munkafa-szinkron nincs.
+A fejlesztői munkafa `/home/misikex/Projektek/rpi-kiosk-core`, a munkaállomás natív Ubuntu 26.10 Desktop GNOME, `misikex` felhasználóval és `codex` gépnévvel. A grafikus Codexből a projekt gyökerében futtasd a natív Linux Git-, Bash-, Python- és helyi tesztparancsokat. A napi fejlesztéshez nincs WSL- vagy PowerShell-köztes réteg; Windows csak távoli kliens lehet.
 
-A telepítő célja továbbra is a saját Raspberry Pi hardver. A teljes telepítőt ne futtasd WSL-ben: a Pi OS, boot-, GPIO-, kijelző-, Wayland- és eszközfüggő viselkedést csak a külön kijelölt céleszköz igazolhatja. A helyi klón létrehozása nem telepítési felhatalmazás.
+A rendszer `/usr/bin/python3` interpreterét (Ubuntu Python 3.14.8) ne cseréld le. A külön `python3.15` az uv által kezelt CPython 3.15.2; szükséges helyi Python-függőséget elkülönített virtuális környezetbe telepíts. Ezek a munkaállomás eszközei, nem módosítják a Pi telepítőjének rendszer-Pythonját vagy célrendszerét.
+
+A telepítő célja továbbra is a saját Raspberry Pi hardver. A teljes telepítőt ne futtasd a fejlesztői munkaállomáson: a Pi OS, boot-, GPIO-, kijelző-, Wayland- és eszközfüggő viselkedést csak a külön kijelölt céleszköz igazolhatja. Hardvertelepítő csak külön telepítési kérésre futtatható; a helyi klón létrehozása nem telepítési felhatalmazás.
 
 ## Fejlesztés és ellenőrzés
 
