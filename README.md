@@ -15,6 +15,8 @@ Ez a repository a kioszkrendszer **egyetlen aktívan karbantartott forrása**.
 
 A következő parancs a fent megjelölt Raspberry Pi célgépre való; a fejlesztői munkaállomáson ne futtasd.
 
+A telepítő már az első futáskor törli a `cmdline.txt` összes korábbi `video=` értékét. Rögzített felbontásnál a kiválasztott kijelzőmódot írja be. A `splash` és `plymouth.ignore-serial-consoles` paramétereket is törli, és csak bekapcsolt splash esetén írja vissza. Ha egyedi kijelzőmódot használsz, telepítés előtt jegyezd fel. A további bootmódosításokat a [kezelt konfigurációk leírása](docs/ARCHITECTURE.md#kezelt-konfigurációk) részletezi.
+
 A telepítő ideiglenes könyvtárba klónozza a projektet. A futás végén a teljes forráskönyvtár automatikusan törlődik:
 
 ```bash
@@ -39,7 +41,7 @@ A normál, aktív nézet a helyi kezelőpanel. A `swayidle` figyeli a felhaszná
 
 - egér- vagy billentyűaktivitáskor a kezelőpanel indul;
 - az alapértelmezett 20 másodperces inaktivitás után az inaktív KIOSK oldal indul;
-- az új nézet előbb megjelenik, és csak utána áll le a régi Chromium-folyamat;
+- normál work/idle váltáskor a vezérlő elindítja az új Chromium-folyamatot, ellenőrzi a PID-jét, majd 0,8 másodperc múlva megkezdi a régi folyamat leállítását.
 - a két nézet külön böngészőprofilt és külön localhost DevTools portot használ;
 - zárolás és PID-ellenőrzés akadályozza meg a párhuzamos vagy idegen Chromium-folyamatok leállítását;
 - a Raspberry Pi OS saját képernyőblankolása letiltásra kerül, hogy az inaktív KIOSK oldal folyamatosan látható maradjon.
@@ -103,7 +105,7 @@ A TEMP könyvtár törlődik. Csak a működéshez szükséges, név szerint kez
 - `~/.config/labwc/` – megjelölt, duplikációmentes labwc-blokkok
 - `~/.local/state/rpi-kiosk/chromium/` – elkülönített work/idle Chromium-profilok
 
-Sikertelen telepítési lépésnél a hiba részletei a `~/rpi-kiosk-install-error.log` fájlba kerülnek. Sikeres telepítés nem hagy telepítési naplót.
+A `run_step` által futtatott parancs hibájánál a telepítő megpróbálja annak kimenetét a `~/rpi-kiosk-install-error.log` fájlba menteni. A közvetlenül jelzett hibák, például a végellenőrzéskor észlelt hiányzó fájlok üzenetei csak a terminálban jelennek meg. Sikeres telepítéskor a telepítő törli a korábbi hibanaplót.
 
 ## Helyi fejlesztés natív Ubuntun
 

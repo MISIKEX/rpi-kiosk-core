@@ -52,7 +52,7 @@ Rendszermódosítás nem történik addig, amíg az összes kérdésre nincs ér
 
 ## Kezelt konfigurációk
 
-A megosztott konfigurációs fájlokban a telepítő ezt a blokkot használja:
+A megosztott konfigurációkban az alábbi jelölők határolják a telepítő által kezelt blokkokat.
 
 ```text
 # RPI_KIOSK_MANAGED_BEGIN
@@ -61,6 +61,8 @@ A megosztott konfigurációs fájlokban a telepítő ezt a blokkot használja:
 ```
 
 Újrafuttatáskor a teljes korábbi blokk törlődik, majd az új állapot egyszer kerül be. A régi `KIOSKPARANCS` blokkokat és a korábbi KIOSK szolgáltatás-/fájlneveket a migráció célzottan eltávolítja.
+
+A `cmdline.txt` egysoros kernelparancssorát a telepítő paraméterenként szerkeszti. Minden futáskor törli az összes `video=` értéket, a `splash` és a `plymouth.ignore-serial-consoles` paramétert. Rögzített felbontásnál egyetlen új `video=` értéket ír be, bekapcsolt splash esetén pedig visszateszi a két splash-paramétert. A korábbi `console=tty3` bejegyzést `console=tty1` értékre cseréli, és eltávolítja a Raspberry Pi Imager `ds=nocloud;i=rpi-imager-` kezdetű első indítási paraméterét. A work/idle váltáshoz a `consoleblank=0` értéket állítja be, az előző értéket elmenti a kikapcsoláskori visszaállításhoz.
 
 A teljesen saját fájlok `rpi-kiosk-*` néven kerülnek telepítésre, ezért pontosan azonosíthatók és biztonságosan frissíthetők. A migrációs kód kizárólag a már telepített régi gépek kompatibilitása miatt marad a core-ban; külső vagy korábbi GitHub repositoryt nem használ.
 
