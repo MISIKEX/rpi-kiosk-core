@@ -78,7 +78,12 @@ A helyreállítás fokozatos: ismételt renderer-hiba esetén először csak Chr
 
 A KIOSK watchdog bekapcsolásakor a telepítő saját journald drop-int használ, legfeljebb 64 MB és 7 nap megőrzéssel. Ez lehetővé teszi az előző boot vizsgálatát anélkül, hogy korlátlan naplónövekedést engedne.
 
-A splash saját `/usr/share/plymouth/themes/rpi-kiosk/` témába kerül. A Raspberry Pi OS `pix` témájának csomag által kezelt fájljait nem írjuk felül, ezért egy rendszerfrissítés nem cseréli vissza az egyedi képet.
+A splash saját `/usr/share/plymouth/themes/rpi-kiosk/` témába kerül.
+Az `rpd-plym-splash` csomag konfiguráláskor újraválaszthatja a `pix` témát.
+A `99-rpi-kiosk-splash` dpkg-hook a csomagkonfigurálás után ellenőrzi a
+témát. Eltérés esetén visszaállítja az egyedi témát és újraépíti az
+initramfs-t. Sikertelen építés után a `splash-rebuild-pending` állapotjelző
+alapján a következő futás újrapróbálja. A splash kikapcsolása a hookot is eltávolítja.
 
 ## Új modul hozzáadása
 

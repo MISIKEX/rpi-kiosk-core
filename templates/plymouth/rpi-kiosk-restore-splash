@@ -1,0 +1,37 @@
+#!/bin/sh
+set -eu
+
+case "${DPKG_ROOT:-/}" in
+    /) ;;
+    *) exit 0 ;;
+esac
+[ "${DPKG_ADMINDIR:-/var/lib/dpkg}" = /var/lib/dpkg ] || exit 0
+case "${DPKG_HOOK_ACTION:-configure}" in
+    configure|install|triggers-only) ;;
+    *) exit 0 ;;
+esac
+
+state=/var/lib/rpi-kiosk
+theme_dir=/usr/share/plymouth/themes/rpi-kiosk
+chooser=/usr/sbin/plymouth-set-default-theme
+pending="$state/splash-rebuild-pending"
+
+[ -f "$state/splash-managed" ] || exit 0
+[ -x "$chooser" ] || exit 0
+for asset in rpi-kiosk.plymouth rpi-kiosk.script splash.png; do
+    if [ ! -s "$theme_dir/$asset" ]; then
+        printf 'RPI KIOSK: hiányzó Plymouth-fájl: %s\n' "$theme_dir/$asset" >&2
+        exit 1
+    fi
+done
+
+theme="$("$chooser")"
+if [ "$theme" != rpi-kiosk ]; then
+    : > "$pending"
+    "$chooser" rpi-kiosk
+fi
+
+if [ -f "$pending" ]; then
+    /usr/sbin/update-initramfs -u -k all
+    rm -f -- "$pending"
+fi

@@ -135,10 +135,19 @@ enable_splash_theme() {
     "$SCRIPT_DIR/_assets/splashscreens/splash.png" \
     "$theme_dir/splash.png" \
     0644
+  install_root_file \
+    "$SCRIPT_DIR/templates/plymouth/rpi-kiosk-restore-splash" \
+    "$KIOSK_BIN_DIR/rpi-kiosk-restore-splash" \
+    0755
 
-  run_step "Plymouth kioszk-téma aktiválása" \
-    sudo plymouth-set-default-theme -R rpi-kiosk
   write_state_flag "splash-managed"
+  write_state_flag "splash-rebuild-pending"
+  run_step "Plymouth kioszk-téma aktiválása" \
+    sudo "$KIOSK_BIN_DIR/rpi-kiosk-restore-splash"
+  install_root_file \
+    "$SCRIPT_DIR/templates/plymouth/99-rpi-kiosk-splash" \
+    "/etc/dpkg/dpkg.cfg.d/99-rpi-kiosk-splash" \
+    0644
 }
 
 disable_splash_theme() {
@@ -146,13 +155,19 @@ disable_splash_theme() {
     return 0
   fi
 
+  remove_root_file "/etc/dpkg/dpkg.cfg.d/99-rpi-kiosk-splash"
+  remove_root_file "$KIOSK_BIN_DIR/rpi-kiosk-restore-splash"
+  remove_state_flag "splash-rebuild-pending"
   local previous="spinner"
   if sudo test -s "$KIOSK_STATE_DIR/previous-plymouth-theme"; then
     previous="$(sudo cat "$KIOSK_STATE_DIR/previous-plymouth-theme" | tr -d '\r\n')"
   fi
-  if [[ -d "/usr/share/plymouth/themes/$previous" ]]; then
+  if [[ "$previous" != "rpi-kiosk" && -d "/usr/share/plymouth/themes/$previous" ]]; then
     run_optional_step "Korábbi Plymouth-téma visszaállítása" \
       sudo plymouth-set-default-theme -R "$previous"
+  else
+    run_optional_step "Alapértelmezett Plymouth-téma visszaállítása" \
+      sudo plymouth-set-default-theme -R --reset
   fi
   sudo rm -rf -- "/usr/share/plymouth/themes/rpi-kiosk"
   remove_state_flag "splash-managed"

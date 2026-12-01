@@ -16,6 +16,7 @@ shell_files=(
   modules/netwatch.sh
   templates/rpi-kiosk-browser
   templates/rpi-kiosk-netwatch
+  templates/plymouth/rpi-kiosk-restore-splash
   templates/cec/rpi-kiosk-cec
 )
 
@@ -101,6 +102,58 @@ assert_count() {
   actual="$(grep -Fc "$pattern" "$file" || true)"
   assert_equals "$expected" "$actual" "$pattern előfordulása"
 }
+
+splash_fixture="$RUN_TMP/splash"
+mkdir -p "$splash_fixture"/{state,theme,sbin}
+for file in rpi-kiosk.plymouth rpi-kiosk.script splash.png; do
+  printf 'fixture\n' >"$splash_fixture/theme/$file"
+done
+sed -e "s|/var/lib/rpi-kiosk|$splash_fixture/state|" \
+    -e "s|/usr/share/plymouth/themes/rpi-kiosk|$splash_fixture/theme|" \
+    -e "s|/usr/sbin/|$splash_fixture/sbin/|g" \
+    templates/plymouth/rpi-kiosk-restore-splash >"$splash_fixture/restore"
+cat >"$splash_fixture/sbin/plymouth-set-default-theme" <<'EOF'
+#!/bin/sh
+fixture="$(dirname "$0")/.."
+if [ "$#" -eq 0 ]; then
+  cat "$fixture/theme-name"
+else
+  printf '%s\n' "$1" >"$fixture/theme-name"
+fi
+EOF
+cat >"$splash_fixture/sbin/update-initramfs" <<'EOF'
+#!/bin/sh
+fixture="$(dirname "$0")/.."
+test "$*" = '-u -k all' || exit 2
+test "$(cat "$fixture/theme-name")" = rpi-kiosk || exit 2
+test ! -f "$fixture/fail-build" || exit 1
+printf 'rebuilt\n' >>"$fixture/builds"
+EOF
+chmod +x "$splash_fixture/restore" "$splash_fixture/sbin/"*
+hook="$(sed -n "s|^post-invoke=||p" templates/plymouth/99-rpi-kiosk-splash)"
+hook="${hook//\/usr\/local\/bin\/rpi-kiosk-restore-splash/$splash_fixture\/restore}"
+printf 'pix\n' >"$splash_fixture/theme-name"
+sh -c "$hook"
+assert_equals pix "$(<"$splash_fixture/theme-name")" "Kikapcsolt splash téma"
+touch "$splash_fixture/state/splash-managed"
+DPKG_ROOT="$splash_fixture" sh -c "$hook"
+DPKG_HOOK_ACTION=unpack sh -c "$hook"
+assert_equals pix "$(<"$splash_fixture/theme-name")" "A másik gyökér és az unpack kihagyása"
+DPKG_HOOK_ACTION=configure sh -c "$hook"
+assert_equals rpi-kiosk "$(<"$splash_fixture/theme-name")" "A csomagfrissítés felülírásának javítása"
+sh -c "$hook"
+assert_count 1 rebuilt "$splash_fixture/builds"
+printf 'pix\n' >"$splash_fixture/theme-name"
+touch "$splash_fixture/fail-build"
+if sh -c "$hook"; then
+  echo "HIBA: a splash-védelem sikeresnek jelezte a hibás initramfs-építést." >&2
+  exit 1
+fi
+test -f "$splash_fixture/state/splash-rebuild-pending"
+rm -- "$splash_fixture/fail-build"
+sh -c "$hook"
+assert_count 2 rebuilt "$splash_fixture/builds"
+test ! -e "$splash_fixture/state/splash-rebuild-pending"
 
 validate_http_url "http://192.168.1.20:18006"
 validate_http_url "https://kiosk.example.local/path?a=1"

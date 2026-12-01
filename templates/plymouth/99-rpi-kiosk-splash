@@ -1,0 +1,2 @@
+# Restore the managed Plymouth theme after Raspberry Pi OS package scripts.
+post-invoke=if [ -x /usr/local/bin/rpi-kiosk-restore-splash ]; then /usr/local/bin/rpi-kiosk-restore-splash; fi

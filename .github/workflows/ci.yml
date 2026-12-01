@@ -32,6 +32,7 @@ jobs:
             kiosk_setup.sh \
             templates/rpi-kiosk-browser \
             templates/rpi-kiosk-netwatch \
+            templates/plymouth/rpi-kiosk-restore-splash \
             templates/cec/rpi-kiosk-cec \
             tests/test.sh
 

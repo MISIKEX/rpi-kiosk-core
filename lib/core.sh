@@ -449,6 +449,11 @@ PY
 
   if is_yes "$ENABLE_SPLASH"; then
     verify_root_file "/usr/share/plymouth/themes/rpi-kiosk/rpi-kiosk.plymouth"
+    verify_root_file "/etc/dpkg/dpkg.cfg.d/99-rpi-kiosk-splash"
+    sudo test -x "$KIOSK_BIN_DIR/rpi-kiosk-restore-splash" ||
+      die "A Plymouth-téma visszaállító segédje nem végrehajtható."
+    ! has_state_flag "splash-rebuild-pending" ||
+      die "A Plymouth initramfs újraépítése nem fejeződött be."
     [[ "$(sudo plymouth-set-default-theme 2>/dev/null)" == "rpi-kiosk" ]] ||
       die "Nem az rpi-kiosk az aktív Plymouth-téma."
   fi

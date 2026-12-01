@@ -66,11 +66,11 @@ A watchdoghoz korlátozott persistent journal tartozik. Ez maximum 64 MB rendsze
 
 ### Plymouth splash
 
-Az egyedi splash **nem** a Raspberry Pi OS `pix` témájának csomag által kezelt képét írja felül. Saját témát használ:
-
-`/usr/share/plymouth/themes/rpi-kiosk/`
-
-Így egy későbbi `rpd-plym-splash` vagy `pix-plym-splash` csomagfrissítés nem tudja felülírni az Alu-Technika splash képet.
+Az Alu-Technika bootlogó saját Plymouth-témát használ a
+`/usr/share/plymouth/themes/rpi-kiosk/` könyvtárban. A Raspberry Pi OS
+`rpd-plym-splash` csomagja frissítéskor visszaállíthatja az aktív témát
+`pix`-re. A telepítő által beállított dpkg-hook ilyenkor újra kiválasztja
+az egyedi témát, és újraépíti az initramfs-t.
 
 ## Választható modulok
 
@@ -99,6 +99,7 @@ A TEMP könyvtár törlődik. Csak a működéshez szükséges, név szerint kez
 - `/usr/local/libexec/rpi-kiosk-chromium-health` – Chromium renderer health-check
 - `/usr/local/share/rpi-kiosk/` – telepített grafikai elemek
 - `/usr/share/plymouth/themes/rpi-kiosk/` – saját Plymouth téma
+- `/etc/dpkg/dpkg.cfg.d/99-rpi-kiosk-splash` – a saját téma megőrzése csomagfrissítéskor
 - `/etc/systemd/system/rpi-kiosk-*.service` – választható szolgáltatások
 - `/etc/systemd/journald.conf.d/90-rpi-kiosk-persistent.conf` – korlátozott persistent diagnosztikai journal
 - `/etc/systemd/system.conf.d/90-rpi-kiosk-watchdog.conf` – 1 perces runtime watchdog és 30 másodperces reboot-fallback
