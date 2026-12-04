@@ -154,12 +154,23 @@ site_available() {
   curl -fsSL --max-time 10 -o /dev/null "$url" >/dev/null 2>&1
 }
 
+screen_ready() {
+  local marker="$1" status="$2"
+  [[ -n "${RUNTIME_DIRECTORY:-}" ]] || return 0
+  if [[ "$status" == "yes" ]]; then
+    [[ -f "$RUNTIME_DIRECTORY/$marker" ]] || touch -- "$RUNTIME_DIRECTORY/$marker"
+  else
+    rm -f -- "$RUNTIME_DIRECTORY/$marker"
+  fi
+}
+
 renderer_healthy() {
-  local uid port
+  local uid port url
   uid="$(browser_uid)" || return 1
   port="$(current_debug_port)"
   pgrep -u "$uid" -f 'chromium.*--kiosk' >/dev/null 2>&1 || return 1
-  timeout -k 2s 12s "$BROWSER_HEALTH" "$port" >/dev/null 2>&1
+  url="$(timeout -k 2s 12s "$BROWSER_HEALTH" "$port" 2>/dev/null)" || return 1
+  [[ "$url" =~ ^https?:// ]]
 }
 
 restart_browser() {
@@ -184,11 +195,12 @@ restart_browser() {
 
 watch_browser() {
   local browser_fail_count=0 browser_restart_failures=0
-  local site_was_down=0 last_mode="" mode
+  local site_was_down=0 last_mode="" mode site_up renderer_up
 
   while true; do
     if ! graphical_session_ready; then
-      sleep "$CHECK_INTERVAL_SECONDS"
+      screen_ready site-ready no
+      sleep 1
       continue
     fi
     mode="$(current_mode)"
@@ -198,7 +210,16 @@ watch_browser() {
       last_mode="$mode"
     fi
 
+    site_up=no
+    if site_available; then
+      site_up=yes
+    else
+      screen_ready site-ready no
+    fi
+
+    renderer_up=no
     if renderer_healthy; then
+      renderer_up=yes
       browser_fail_count=0
       browser_restart_failures=0
     else
@@ -208,6 +229,7 @@ watch_browser() {
       fi
       if ((browser_fail_count >= BROWSER_FAIL_CHECKS)); then
         if restart_browser; then
+          renderer_up=yes
           log_message "Chromium sikeresen helyreállt."
           browser_fail_count=0
           browser_restart_failures=0
@@ -223,11 +245,17 @@ watch_browser() {
       fi
     fi
 
-    if site_available; then
+    if [[ "$site_up" == "yes" ]]; then
       if ((site_was_down == 1)); then
         log_message "Az aktuális kioszk URL újra elérhető; Chromium friss helyreállítása."
-        restart_browser >/dev/null 2>&1 || true
+        renderer_up=no
+        if restart_browser >/dev/null 2>&1; then
+          renderer_up=yes
+        fi
         site_was_down=0
+      fi
+      if [[ "$renderer_up" == "yes" ]]; then
+        screen_ready site-ready yes
       fi
     else
       if ((site_was_down == 0)); then
@@ -248,6 +276,7 @@ log_message "Elindult: internet-watchdog, kényszerített újraindítási küsz�
 while true; do
   if [[ "$BROWSER_WATCHDOG_ENABLED" == "y" ]] &&
     { [[ -z "$browser_pid" ]] || ! kill -0 "$browser_pid" 2>/dev/null; }; then
+    screen_ready site-ready no
     watch_browser &
     browser_pid=$!
   fi
@@ -258,13 +287,17 @@ while true; do
     probe_deadline="$failure_deadline"
   fi
   if network_available "$probe_deadline"; then
+    screen_ready network-ready yes
     if ((failure_deadline > 0)); then
       log_message "Az internetkapcsolat helyreállt."
       failure_deadline=0
     fi
-  elif ((failure_deadline == 0)); then
-    failure_deadline=$((probe_start + REBOOT_AFTER_SECONDS))
-    log_message "Az internetkapcsolat megszakadt; visszaszámlálás elindult."
+  else
+    screen_ready network-ready no
+    if ((failure_deadline == 0)); then
+      failure_deadline=$((probe_start + REBOOT_AFTER_SECONDS))
+      log_message "Az internetkapcsolat megszakadt; visszaszámlálás elindult."
+    fi
   fi
 
   now="$(monotonic_seconds)"

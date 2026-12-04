@@ -58,4 +58,20 @@ apply_browser_module() {
     remove_state_flag "browser-managed"
     info "Kioszk böngésző-autostart kikapcsolva."
   fi
+
+  local offline_unit="/etc/systemd/user/rpi-kiosk-offline.service"
+  local offline_image="$KIOSK_SHARE_DIR/kiosk-halozatikapcsolat.jpg"
+  local offline_bin="$KIOSK_BIN_DIR/rpi-kiosk-offline"
+  if is_yes "$ENABLE_BROWSER" && is_yes "$ENABLE_NETWATCH"; then
+    install_root_file "$SCRIPT_DIR/templates/rpi-kiosk-offline.py" "$offline_bin" 0755
+    install_root_file "$SCRIPT_DIR/templates/kiosk-halozatikapcsolat.jpg" "$offline_image" 0644
+    install_root_file "$SCRIPT_DIR/templates/systemd/rpi-kiosk-offline.service" "$offline_unit" 0644
+  else
+    if [[ -f "$offline_unit" ]]; then
+      systemctl --user stop rpi-kiosk-offline.service >/dev/null 2>&1 || true
+    fi
+    remove_root_file "$offline_unit"
+    remove_root_file "$offline_image"
+    remove_root_file "$offline_bin"
+  fi
 }

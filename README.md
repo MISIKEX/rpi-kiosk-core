@@ -62,6 +62,11 @@ Alapértelmezett működés:
 - az aktuális work/idle URL elérhetőségének figyelése;
 - ha egy korábban elérhetetlen kioszk URL visszatér, friss Chromium-helyreállítás történik.
 
+A böngészővel együtt telepített watchdog indításkor és kapcsolatkimaradáskor a helyi
+`kiosk-halozatikapcsolat.jpg` képet jeleníti meg teljes képernyőn. Az offline képernyő
+a labwc rétegén, a böngészőtől függetlenül fut. Akkor fedi fel újra a kioszkot,
+amikor a hálózat és az aktuális kioszkoldal elérhető, és a Chromium megnyitotta az oldalt.
+
 A watchdoghoz korlátozott persistent journal tartozik. Ez maximum 64 MB rendszerjournalt és legfeljebb 7 napnyi diagnosztikai előzményt tart meg, így reboot után is visszanézhető, mi történt közvetlenül a hiba előtt.
 
 ### Plymouth splash
@@ -102,6 +107,7 @@ A TEMP könyvtár törlődik. Csak a működéshez szükséges, név szerint kez
 - `/etc/dpkg/dpkg.cfg.d/99-rpi-kiosk-splash` – a saját téma megőrzése csomagfrissítéskor
 - `/etc/NetworkManager/conf.d/99-rpi-kiosk-wifi.conf` – kikapcsolt Wi-Fi-energiatakarékosság az alapértelmezést használó profiloknál
 - `/etc/systemd/system/rpi-kiosk-*.service` – választható szolgáltatások
+- `/etc/systemd/user/rpi-kiosk-offline.service` – a kioszk helyi offline képernyője
 - `/etc/systemd/journald.conf.d/90-rpi-kiosk-persistent.conf` – korlátozott persistent diagnosztikai journal
 - `/etc/systemd/system.conf.d/90-rpi-kiosk-watchdog.conf` – 1 perces runtime watchdog és 30 másodperces reboot-fallback
 - `~/.config/labwc/` – megjelölt, duplikációmentes labwc-blokkok

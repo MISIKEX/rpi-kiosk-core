@@ -1,0 +1,9 @@
+[Unit]
+Description=Alu-Technika RPI KIOSK offline screen
+
+[Service]
+ExecStart=/usr/local/bin/rpi-kiosk-offline
+Environment=GDK_BACKEND=wayland
+Environment=WAYLAND_DISPLAY=wayland-0
+Restart=on-failure
+RestartSec=2

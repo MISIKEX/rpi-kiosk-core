@@ -437,6 +437,11 @@ verify_installation() {
     verify_root_file "$KIOSK_ETC_DIR/browser.env"
     bash -n "$KIOSK_BIN_DIR/rpi-kiosk-browser" ||
       die "A telepített böngészővezérlő szintaktikailag hibás."
+    if is_yes "$ENABLE_NETWATCH"; then
+      verify_root_file "$KIOSK_BIN_DIR/rpi-kiosk-offline"
+      verify_root_file "$KIOSK_SHARE_DIR/kiosk-halozatikapcsolat.jpg"
+      verify_root_file "/etc/systemd/user/rpi-kiosk-offline.service"
+    fi
   fi
 
   if is_yes "$ENABLE_WALLPAPER"; then

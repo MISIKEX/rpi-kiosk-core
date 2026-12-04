@@ -36,8 +36,8 @@ jobs:
             templates/cec/rpi-kiosk-cec \
             tests/test.sh
 
-      - name: Validate Python helper
-        run: python3 -m py_compile templates/rpi-kiosk-chromium-health.py
+      - name: Validate Python helpers
+        run: python3 -m py_compile templates/rpi-kiosk-chromium-health.py templates/rpi-kiosk-offline.py
 
       - name: Run installer tests
         run: bash tests/test.sh

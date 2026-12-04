@@ -182,6 +182,11 @@ build_package_list
 printf '%s\n' "${INSTALL_PACKAGES[@]}" | grep -qx 'python3'
 printf '%s\n' "${INSTALL_PACKAGES[@]}" | grep -qx 'chromium'
 printf '%s\n' "${INSTALL_PACKAGES[@]}" | grep -qx 'curl'
+printf '%s\n' "${INSTALL_PACKAGES[@]}" | grep -qx 'gir1.2-gtklayershell-0.1'
+assert_count 1 'systemctl --user start rpi-kiosk-offline.service &' <(build_labwc_autostart_content)
+ENABLE_NETWATCH="n"
+assert_count 0 'rpi-kiosk-offline.service' <(build_labwc_autostart_content)
+ENABLE_NETWATCH="y"
 
 managed_file="$RUN_TMP/autostart"
 cat >"$managed_file" <<'EOF'
@@ -390,6 +395,9 @@ EOF
 cat >"$net_test/logger" <<'EOF'
 #!/bin/bash
 printf '%s\n' "${*: -1}" >>"$NET_TEST/log"
+if [[ -f "${RUNTIME_DIRECTORY:-}/network-ready" ]]; then
+  printf 'network-ready\n' >>"$NET_TEST/log"
+fi
 EOF
 cat >"$net_test/systemctl" <<'EOF'
 #!/bin/bash
@@ -407,9 +415,13 @@ sed -i 's/^REBOOT_AFTER_MINUTES=20/REBOOT_AFTER_MINUTES=1/' "$netwatch_config"
 printf '0 0\n' >"$net_test/uptime"
 : >"$net_test/reboots"
 : >"$net_test/log"
+mkdir "$net_test/state"
 PATH="$net_test:$PATH" NET_TEST="$net_test" NET_UP_FROM=30 NET_UP_UNTIL=60 \
+  RUNTIME_DIRECTORY="$net_test/state" \
   RPI_KIOSK_NETWATCH_CONFIG_FILE="$netwatch_config" timeout 10s bash "$net_test/watch"
 assert_count 1 "Az internetkapcsolat helyreállt." "$net_test/log"
+assert_count 1 "network-ready" "$net_test/log"
+test ! -e "$net_test/state/network-ready"
 assert_equals '120 --force reboot' "$(<"$net_test/reboots")" "A rövid helyreállás lenullázza a visszaszámlálást"
 
 sed -i 's/^BROWSER_WATCHDOG_ENABLED=n/BROWSER_WATCHDOG_ENABLED=y/' "$netwatch_config"
@@ -424,6 +436,35 @@ PATH="$net_test:$PATH" NET_TEST="$net_test" NET_UP_FROM=0 NET_UP_UNTIL=0 \
   RPI_KIOSK_NETWATCH_CONFIG_FILE="$netwatch_config" timeout 10s bash "$net_test/blocked-watch"
 test -f "$net_test/renderer-entered"
 assert_equals '60 --force reboot' "$(<"$net_test/reboots")" "A beragadt renderer nem késlelteti a hálózati watchdogot"
+
+# A weboldal ellenőrzését elkülönítve futtatjuk a helyi overlay két állapotjelzőjéhez.
+sed '/^browser_pid=""$/,$d' "$TEST_ROOT/templates/rpi-kiosk-netwatch" >"$net_test/browser-watch-functions"
+# The overrides below are called by the sourced watch_browser.
+# shellcheck disable=SC2329
+(
+  export RPI_KIOSK_NETWATCH_CONFIG_FILE="$netwatch_config" RUNTIME_DIRECTORY="$net_test/state"
+  # shellcheck disable=SC1091
+  source "$net_test/browser-watch-functions"
+  step=0
+  graphical_session_ready() { return 0; }
+  current_mode() { printf 'work\n'; }
+  renderer_healthy() { ((step > 0)); }
+  site_available() { ((step != 2)); }
+  restart_browser() { touch "$RUNTIME_DIRECTORY/browser-restarted"; }
+  log_message() { :; }
+  sleep() {
+    case "$step" in
+      0|2) test ! -e "$RUNTIME_DIRECTORY/site-ready" ;;
+      1|3) test -f "$RUNTIME_DIRECTORY/site-ready" ;;
+    esac
+    if ((step == 3)); then
+      test -f "$RUNTIME_DIRECTORY/browser-restarted"
+      exit 0
+    fi
+    step=$((step + 1))
+  }
+  watch_browser
+)
 
 if { run_step "szándékosan hibás tesztlépés" bash -c 'exit 23'; } 2>/dev/null; then
   echo "HIBA: run_step elnyelte a hibás kilépési kódot." >&2

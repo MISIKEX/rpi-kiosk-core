@@ -199,6 +199,9 @@ build_labwc_autostart_content() {
   fi
 
   if is_yes "$ENABLE_BROWSER"; then
+    if is_yes "$ENABLE_NETWATCH"; then
+      content+=$'\n'"systemctl --user start rpi-kiosk-offline.service &"
+    fi
     content+=$'\n'"(sleep 3; $KIOSK_BIN_DIR/rpi-kiosk-browser work) &"
     if is_yes "$ENABLE_IDLE"; then
       content+=$'\n'"(sleep 6; swayidle -w timeout $IDLE_TIMEOUT '$KIOSK_BIN_DIR/rpi-kiosk-browser idle' resume '$KIOSK_BIN_DIR/rpi-kiosk-browser work') >/tmp/rpi-kiosk-idle.log 2>&1 &"
