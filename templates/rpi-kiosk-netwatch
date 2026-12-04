@@ -175,6 +175,7 @@ restart_browser() {
     XDG_STATE_HOME="$home/.local/state" \
     WAYLAND_DISPLAY="wayland-0" \
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+    /usr/bin/systemd-run --user --scope --quiet -- \
     "$BROWSER_BIN" force-restart >/dev/null 2>&1 || return 1
 
   sleep "$BROWSER_RESTART_SETTLE_SECONDS"
