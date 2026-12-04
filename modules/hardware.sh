@@ -250,6 +250,10 @@ apply_reboot_watchdog() {
 apply_hardware_module() {
   section "Kijelző, hang és HDMI-CEC"
   apply_reboot_watchdog
+  install_root_file \
+    "$SCRIPT_DIR/templates/networkmanager/99-rpi-kiosk-wifi.conf" \
+    "/etc/NetworkManager/conf.d/99-rpi-kiosk-wifi.conf" \
+    0644
   apply_boot_config
   apply_cmdline_settings
   apply_cec

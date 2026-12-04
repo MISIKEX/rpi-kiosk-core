@@ -9,6 +9,7 @@ readonly KIOSK_ETC_DIR="/etc/rpi-kiosk"
 readonly KIOSK_STATE_DIR="/var/lib/rpi-kiosk"
 readonly KIOSK_SHARE_DIR="/usr/local/share/rpi-kiosk"
 readonly KIOSK_BIN_DIR="/usr/local/bin"
+readonly MAX_NETWATCH_REBOOT_MINUTES=5
 
 CURRENT_USER=""
 HOME_DIR=""
@@ -43,7 +44,7 @@ DISPLAY_TRANSFORM="normal"
 ENABLE_HDMI_AUDIO="y"
 ENABLE_CEC="n"
 ENABLE_NETWATCH="y"
-NETWATCH_REBOOT_MINUTES="20"
+NETWATCH_REBOOT_MINUTES="$MAX_NETWATCH_REBOOT_MINUTES"
 
 color() {
   local code="$1"
@@ -181,11 +182,16 @@ ask_value() {
 ask_positive_integer() {
   local prompt="$1"
   local default="$2"
+  local maximum="${3:-}"
   local value
   while true; do
     read -r -p "$prompt [alapértelmezett: $default]: " value
     value="${value:-$default}"
     if [[ "$value" =~ ^[1-9][0-9]*$ ]]; then
+      if [[ -n "$maximum" ]] && { ((${#value} > ${#maximum})) || ((value > maximum)); }; then
+        warn "Legfeljebb $maximum adható meg."
+        continue
+      fi
       printf '%s\n' "$value"
       return 0
     fi
@@ -412,6 +418,7 @@ verify_root_file() {
 
 verify_installation() {
   section "Telepítés ellenőrzése"
+  verify_root_file "/etc/NetworkManager/conf.d/99-rpi-kiosk-wifi.conf"
   local autostart="$HOME_DIR/.config/labwc/autostart"
   local managed_count legacy_count
   managed_count="$(grep -Fc "$MANAGED_BEGIN" "$autostart" 2>/dev/null || true)"

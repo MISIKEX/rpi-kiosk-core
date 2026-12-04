@@ -54,10 +54,10 @@ A watchdog nem csak azt ellenőrzi, hogy van-e internetkapcsolat. A Chromium ren
 
 Alapértelmezett működés:
 
-- internetellenőrzés 30 másodpercenként;
-- 20 perc folyamatos teljes internetkimaradás után rendszer-reboot;
+- internetellenőrzés 30 másodpercenként, a Chromium ellenőrzésétől függetlenül;
+- legfeljebb 5 perc folyamatos teljes internetkimaradás után kényszerített rendszer-újraindítás;
 - 3 egymást követő renderer-hiba után Chromium `force-restart`;
-- 3 egymást követő sikertelen Chromium-helyreállítás után teljes rendszer-reboot;
+- 3 egymást követő sikertelen Chromium-helyreállítás után kényszerített rendszer-újraindítás;
 - a systemd hardveres reboot-watchdog 30 másodperc után reseteli a Pi-t, ha a szabályos reboot a végső leállítási fázisban beragad;
 - az aktuális work/idle URL elérhetőségének figyelése;
 - ha egy korábban elérhetetlen kioszk URL visszatér, friss Chromium-helyreállítás történik.
@@ -100,6 +100,7 @@ A TEMP könyvtár törlődik. Csak a működéshez szükséges, név szerint kez
 - `/usr/local/share/rpi-kiosk/` – telepített grafikai elemek
 - `/usr/share/plymouth/themes/rpi-kiosk/` – saját Plymouth téma
 - `/etc/dpkg/dpkg.cfg.d/99-rpi-kiosk-splash` – a saját téma megőrzése csomagfrissítéskor
+- `/etc/NetworkManager/conf.d/99-rpi-kiosk-wifi.conf` – kikapcsolt Wi-Fi-energiatakarékosság az alapértelmezést használó profiloknál
 - `/etc/systemd/system/rpi-kiosk-*.service` – választható szolgáltatások
 - `/etc/systemd/journald.conf.d/90-rpi-kiosk-persistent.conf` – korlátozott persistent diagnosztikai journal
 - `/etc/systemd/system.conf.d/90-rpi-kiosk-watchdog.conf` – 1 perces runtime watchdog és 30 másodperces reboot-fallback

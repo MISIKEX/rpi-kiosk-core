@@ -54,27 +54,50 @@ valid_tcp_port "${IDLE_DEBUG_PORT:-}" || {
 }
 
 readonly LOG_TAG="rpi-kiosk-netwatch"
+readonly MAX_REBOOT_MINUTES=5
+readonly NETWORK_PROBE_SECONDS=12
+if [[ ! "$REBOOT_AFTER_MINUTES" =~ ^[1-5]$ ]]; then
+  REBOOT_AFTER_MINUTES="$MAX_REBOOT_MINUTES"
+fi
 readonly REBOOT_AFTER_SECONDS=$((REBOOT_AFTER_MINUTES * 60))
 readonly BROWSER_BIN="/usr/local/bin/rpi-kiosk-browser"
 readonly BROWSER_HEALTH="/usr/local/libexec/rpi-kiosk-chromium-health"
 
 log_message() {
-  logger -t "$LOG_TAG" -- "$1"
+  logger -t "$LOG_TAG" -- "$1" || printf '%s\n' "$1" >&2
+}
+
+monotonic_seconds() {
+  local uptime
+  read -r uptime _ </proc/uptime
+  printf '%s\n' "${uptime%%.*}"
+}
+
+force_system_reboot() {
+  log_message "$1"
+  if timeout -k 2s 10s /usr/bin/systemctl --force reboot; then
+    return 0
+  fi
+  log_message "A kényszerített újraindítás kérése sikertelen; újrapróbáljuk."
+  return 1
 }
 
 network_available() {
-  local target
+  local deadline="$1"
+  local target remaining limit
   # shellcheck disable=SC2086
   for target in $PING_TARGETS; do
-    if ping -c 1 -W 2 "$target" >/dev/null 2>&1; then
+    remaining=$((deadline - $(monotonic_seconds)))
+    ((remaining > 0)) || return 1
+    limit=$((remaining < 2 ? remaining : 2))
+    if timeout "${limit}s" ping -n -c 1 -W "$limit" "$target" >/dev/null 2>&1; then
       return 0
     fi
   done
-  if command -v curl >/dev/null 2>&1 &&
-    curl -fsSL --max-time 8 -o /dev/null "$HTTP_CHECK_URL" 2>/dev/null; then
-    return 0
-  fi
-  return 1
+  remaining=$((deadline - $(monotonic_seconds)))
+  ((remaining > 0)) || return 1
+  limit=$((remaining < 8 ? remaining : 8))
+  curl -fsSL --max-time "$limit" -o /dev/null "$HTTP_CHECK_URL" 2>/dev/null
 }
 
 browser_uid() {
@@ -136,7 +159,7 @@ renderer_healthy() {
   uid="$(browser_uid)" || return 1
   port="$(current_debug_port)"
   pgrep -u "$uid" -f 'chromium.*--kiosk' >/dev/null 2>&1 || return 1
-  "$BROWSER_HEALTH" "$port" >/dev/null 2>&1
+  timeout -k 2s 12s "$BROWSER_HEALTH" "$port" >/dev/null 2>&1
 }
 
 restart_browser() {
@@ -146,7 +169,7 @@ restart_browser() {
   [[ -n "$home" ]] || return 1
   log_message "Chromium helyreállítás indul ($(current_mode) mód)."
 
-  /usr/sbin/runuser -u "$BROWSER_USER" -- /usr/bin/env \
+  timeout -k 5s 120s /usr/sbin/runuser -u "$BROWSER_USER" -- /usr/bin/env \
     HOME="$home" \
     XDG_RUNTIME_DIR="/run/user/$uid" \
     XDG_STATE_HOME="$home/.local/state" \
@@ -158,33 +181,15 @@ restart_browser() {
   renderer_healthy
 }
 
-failure_since=0
-browser_fail_count=0
-browser_restart_failures=0
-site_was_down=0
-last_mode=""
+watch_browser() {
+  local browser_fail_count=0 browser_restart_failures=0
+  local site_was_down=0 last_mode="" mode
 
-log_message "Elindult: internet-watchdog + Chromium renderer watchdog aktív."
-
-while true; do
-  if network_available; then
-    if ((failure_since > 0)); then
-      log_message "Az internetkapcsolat helyreállt."
-      failure_since=0
+  while true; do
+    if ! graphical_session_ready; then
+      sleep "$CHECK_INTERVAL_SECONDS"
+      continue
     fi
-  else
-    now="$(date +%s)"
-    if ((failure_since == 0)); then
-      failure_since="$now"
-      log_message "Az internetkapcsolat megszakadt; visszaszámlálás elindult."
-    elif ((now - failure_since >= REBOOT_AFTER_SECONDS)); then
-      log_message "Tartós internetkimaradás; a rendszer újraindul."
-      /usr/bin/systemctl reboot
-      exit 0
-    fi
-  fi
-
-  if [[ "$BROWSER_WATCHDOG_ENABLED" == "y" ]] && graphical_session_ready; then
     mode="$(current_mode)"
     if [[ "$mode" != "$last_mode" ]]; then
       site_was_down=0
@@ -209,10 +214,9 @@ while true; do
           browser_restart_failures=$((browser_restart_failures + 1))
           browser_fail_count=0
           log_message "Chromium helyreállítás sikertelen (${browser_restart_failures}/${BROWSER_RESTART_FAILURE_LIMIT})."
-          if ((browser_restart_failures >= BROWSER_RESTART_FAILURE_LIMIT)); then
-            log_message "A Chromium ismételt helyreállítása sikertelen; teljes rendszer-újraindítás."
-            /usr/bin/systemctl reboot
-            exit 0
+          if ((browser_restart_failures >= BROWSER_RESTART_FAILURE_LIMIT)) &&
+            force_system_reboot "A Chromium ismételt helyreállítása sikertelen; kényszerített rendszer-újraindítás."; then
+            return 0
           fi
         fi
       fi
@@ -230,7 +234,50 @@ while true; do
         site_was_down=1
       fi
     fi
+    sleep "$CHECK_INTERVAL_SECONDS"
+  done
+}
+
+browser_pid=""
+trap 'if [[ -n "$browser_pid" ]]; then kill "$browser_pid" 2>/dev/null || true; fi' EXIT
+trap 'exit 0' TERM INT
+failure_deadline=0
+log_message "Elindult: internet-watchdog, kényszerített újraindítási küszöb: ${REBOOT_AFTER_MINUTES} perc."
+
+while true; do
+  if [[ "$BROWSER_WATCHDOG_ENABLED" == "y" ]] &&
+    { [[ -z "$browser_pid" ]] || ! kill -0 "$browser_pid" 2>/dev/null; }; then
+    watch_browser &
+    browser_pid=$!
   fi
 
-  sleep "$CHECK_INTERVAL_SECONDS"
+  probe_start="$(monotonic_seconds)"
+  probe_deadline=$((probe_start + NETWORK_PROBE_SECONDS))
+  if ((failure_deadline > 0 && failure_deadline < probe_deadline)); then
+    probe_deadline="$failure_deadline"
+  fi
+  if network_available "$probe_deadline"; then
+    if ((failure_deadline > 0)); then
+      log_message "Az internetkapcsolat helyreállt."
+      failure_deadline=0
+    fi
+  elif ((failure_deadline == 0)); then
+    failure_deadline=$((probe_start + REBOOT_AFTER_SECONDS))
+    log_message "Az internetkapcsolat megszakadt; visszaszámlálás elindult."
+  fi
+
+  now="$(monotonic_seconds)"
+  if ((failure_deadline > 0 && now >= failure_deadline)); then
+    if force_system_reboot "Tartós internetkimaradás; kényszerített rendszer-újraindítás."; then
+      exit 0
+    fi
+    sleep "$CHECK_INTERVAL_SECONDS"
+    continue
+  fi
+
+  delay=$((probe_start + CHECK_INTERVAL_SECONDS - now))
+  if ((failure_deadline > 0 && failure_deadline - now - NETWORK_PROBE_SECONDS < delay)); then
+    delay=$((failure_deadline - now - NETWORK_PROBE_SECONDS))
+  fi
+  sleep "$((delay > 0 ? delay : 1))"
 done

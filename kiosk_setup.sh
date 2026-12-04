@@ -82,7 +82,8 @@ collect_configuration() {
 
   ENABLE_NETWATCH="$(ask_yes_no "Engedélyezzük az internet + Chromium renderer KIOSK watchdogot és a korlátozott persistent hibajournalt?" "y")"
   if is_yes "$ENABLE_NETWATCH"; then
-    NETWATCH_REBOOT_MINUTES="$(ask_positive_integer "Hány perc folyamatos teljes internetkimaradás után induljon újra?" "20")"
+    NETWATCH_REBOOT_MINUTES="$(ask_positive_integer "Hány perc teljes internetkimaradás után induljon újra (maximum 5)?" \
+      "$MAX_NETWATCH_REBOOT_MINUTES" "$MAX_NETWATCH_REBOOT_MINUTES")"
   fi
 
   # A böngésző, a labwc kurzorkezelés, a swaybg és a wlr-randr mind Waylandot

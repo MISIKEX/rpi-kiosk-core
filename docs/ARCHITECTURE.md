@@ -72,7 +72,12 @@ A böngészővezérlő külön work és idle profilt használ. Váltáskor az ú
 
 A work és idle Chromium külön, kizárólag localhoston figyelő DevTools portot használ. A watchdog a DevTools WebSocketen JavaScriptet futtat a rendererben, ezért egy élő, de befagyott Chromium processzt is meg tud különböztetni egy valóban válaszoló böngészőtől.
 
-A helyreállítás fokozatos: ismételt renderer-hiba esetén először csak Chromium `force-restart` történik; teljes rendszer-reboot csak többszöri sikertelen böngésző-helyreállítás vagy tartós teljes internetkimaradás után következik.
+Ismételt renderer-hiba esetén a watchdog először a Chromiumot indítja újra.
+Három sikertelen helyreállítás után a `systemctl --force reboot` parancsot kéri.
+Az internetellenőrzés külön fut a Chromium helyreállításától. A teljes
+kimaradás határidejét a rendszer monoton üzemideje alapján számolja, és
+legfeljebb 5 perc után ugyancsak kényszerített újraindítást kér.
+A működő internetpróba nullázza a számlálót.
 
 ## Diagnosztika és boot
 

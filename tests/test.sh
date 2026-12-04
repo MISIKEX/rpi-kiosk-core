@@ -43,6 +43,7 @@ grep -Fq 'Restart=on-failure' templates/systemd/rpi-kiosk-netwatch.service
 grep -Fq 'RuntimeWatchdogSec=1m' templates/systemd/90-rpi-kiosk-watchdog.conf
 grep -Fq 'RebootWatchdogSec=30s' templates/systemd/90-rpi-kiosk-watchdog.conf
 grep -Fq '90-rpi-kiosk-watchdog.conf' modules/hardware.sh
+grep -Fxq 'wifi.powersave=2' templates/networkmanager/99-rpi-kiosk-wifi.conf
 grep -Fq 'https://github.com/MISIKEX/rpi-kiosk-core.git' README.md
 grep -Fq 'https://github.com/MISIKEX/rpi-kiosk-core.git' kiosk-telepites.md
 
@@ -361,6 +362,68 @@ if RPI_KIOSK_NETWATCH_CONFIG_FILE="$netwatch_config" \
   echo "HIBA: a watchdog elfogadott két azonos debug portot." >&2
   exit 1
 fi
+
+# Simulált monoton óra és helyettesített systemctl, valódi reboot nélkül.
+net_test="$RUN_TMP/netwatch-fixture"
+mkdir -p "$net_test"
+sed -e "s|/proc/uptime|$net_test/uptime|" \
+    -e "s|/usr/bin/systemctl|$net_test/systemctl|" \
+    "$TEST_ROOT/templates/rpi-kiosk-netwatch" >"$net_test/watch"
+cat >"$net_test/ping" <<'EOF'
+#!/bin/bash
+read -r now _ <"$NET_TEST/uptime"
+[[ "$now" -ge "$NET_UP_FROM" && "$now" -lt "$NET_UP_UNTIL" ]]
+EOF
+cat >"$net_test/curl" <<'EOF'
+#!/bin/sh
+exit 1
+EOF
+cat >"$net_test/sleep" <<'EOF'
+#!/bin/bash
+read -r now _ <"$NET_TEST/uptime"
+if ((now > 500)); then
+  kill -TERM "$PPID"
+  exit 1
+fi
+printf '%s 0\n' "$((now + $1))" >"$NET_TEST/uptime"
+EOF
+cat >"$net_test/logger" <<'EOF'
+#!/bin/bash
+printf '%s\n' "${*: -1}" >>"$NET_TEST/log"
+EOF
+cat >"$net_test/systemctl" <<'EOF'
+#!/bin/bash
+read -r now _ <"$NET_TEST/uptime"
+printf '%s %s\n' "$now" "$*" >>"$NET_TEST/reboots"
+EOF
+chmod +x "$net_test/"{ping,curl,sleep,logger,systemctl}
+sed -i 's/^IDLE_DEBUG_PORT=9222/IDLE_DEBUG_PORT=9223/' "$netwatch_config"
+printf '0 0\n' >"$net_test/uptime"
+PATH="$net_test:$PATH" NET_TEST="$net_test" NET_UP_FROM=0 NET_UP_UNTIL=0 \
+  RPI_KIOSK_NETWATCH_CONFIG_FILE="$netwatch_config" timeout 10s bash "$net_test/watch"
+assert_equals '300 --force reboot' "$(<"$net_test/reboots")" "Régi 20 perces beállítás ötpereces felső határa"
+
+sed -i 's/^REBOOT_AFTER_MINUTES=20/REBOOT_AFTER_MINUTES=1/' "$netwatch_config"
+printf '0 0\n' >"$net_test/uptime"
+: >"$net_test/reboots"
+: >"$net_test/log"
+PATH="$net_test:$PATH" NET_TEST="$net_test" NET_UP_FROM=30 NET_UP_UNTIL=60 \
+  RPI_KIOSK_NETWATCH_CONFIG_FILE="$netwatch_config" timeout 10s bash "$net_test/watch"
+assert_count 1 "Az internetkapcsolat helyreállt." "$net_test/log"
+assert_equals '120 --force reboot' "$(<"$net_test/reboots")" "A rövid helyreállás lenullázza a visszaszámlálást"
+
+sed -i 's/^BROWSER_WATCHDOG_ENABLED=n/BROWSER_WATCHDOG_ENABLED=y/' "$netwatch_config"
+mkfifo "$net_test/renderer-block"
+# NET_TEST is resolved by the generated fixture, not by sed.
+# shellcheck disable=SC2016
+sed '/^watch_browser() {$/a\  : >"$NET_TEST/renderer-entered"\n  read -r _ <"$NET_TEST/renderer-block"' \
+  "$net_test/watch" >"$net_test/blocked-watch"
+printf '0 0\n' >"$net_test/uptime"
+: >"$net_test/reboots"
+PATH="$net_test:$PATH" NET_TEST="$net_test" NET_UP_FROM=0 NET_UP_UNTIL=0 \
+  RPI_KIOSK_NETWATCH_CONFIG_FILE="$netwatch_config" timeout 10s bash "$net_test/blocked-watch"
+test -f "$net_test/renderer-entered"
+assert_equals '60 --force reboot' "$(<"$net_test/reboots")" "A beragadt renderer nem késlelteti a hálózati watchdogot"
 
 if { run_step "szándékosan hibás tesztlépés" bash -c 'exit 23'; } 2>/dev/null; then
   echo "HIBA: run_step elnyelte a hibás kilépési kódot." >&2
