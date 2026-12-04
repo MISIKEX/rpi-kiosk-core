@@ -26,7 +26,8 @@ done
 
 python3 - <<'PY'
 from pathlib import Path
-compile(Path("templates/rpi-kiosk-chromium-health.py").read_text(), "templates/rpi-kiosk-chromium-health.py", "exec")
+for path in Path("templates").glob("*.py"):
+    compile(path.read_text(encoding="utf-8"), str(path), "exec")
 PY
 
 if python3 templates/rpi-kiosk-chromium-health.py 70000 >/dev/null 2>&1; then
@@ -45,7 +46,7 @@ grep -Fq 'RebootWatchdogSec=30s' templates/systemd/90-rpi-kiosk-watchdog.conf
 grep -Fq '90-rpi-kiosk-watchdog.conf' modules/hardware.sh
 grep -Fxq 'wifi.powersave=2' templates/networkmanager/99-rpi-kiosk-wifi.conf
 grep -Fq 'https://github.com/MISIKEX/rpi-kiosk-core.git' README.md
-grep -Fq 'https://github.com/MISIKEX/rpi-kiosk-core.git' kiosk-telepites.md
+grep -Fq 'README.md#gyors-telepítés' kiosk-telepites.md
 
 # A törölt előd-repositoryk neve/URL-je ne kerülhessen vissza az aktív forrásba.
 obsolete_refs=(
@@ -210,6 +211,37 @@ assert_equals "#!/bin/sh" "$(head -n 1 "$managed_file")" "labwc autostart sheban
   echo "HIBA: a labwc autostart tesztfájl nem végrehajtható." >&2
   exit 1
 }
+printf '%s\n' "$MANAGED_BEGIN" "érintetlen beállítás" >"$managed_file"
+cp "$managed_file" "$RUN_TMP/unclosed-block"
+if (update_managed_block "$managed_file" "új tartalom" n 0644) >/dev/null 2>&1; then
+  echo "HIBA: a telepítő elfogadott egy lezáratlan kezelt blokkot." >&2
+  exit 1
+fi
+cmp "$RUN_TMP/unclosed-block" "$managed_file"
+
+if (ask_yes_no "Alkalmazzuk?" y </dev/null) >/dev/null 2>&1; then
+  echo "HIBA: a telepítő a válasz hiányát jóváhagyásként értelmezte." >&2
+  exit 1
+fi
+assert_equals y "$(ask_yes_no "Alkalmazzuk?" y <<< '')" "Enter választja az alapértéket"
+
+mkdir -p "$HOME_DIR/.config/labwc"
+rc_xml="$HOME_DIR/.config/labwc/rc.xml"
+cat >"$rc_xml" <<'EOF'
+<labwc_config><keyboard>
+  <keybind key="W-h"><action name="Close"/></keybind>
+  <keybind key="W-x"><action name="HideCursor"/></keybind>
+  <keybind key="W-h"><action name="HideCursor"/></keybind>
+</keyboard></labwc_config>
+EOF
+update_labwc_cursor_binding disable
+assert_count 1 '<keybind key="W-h"><action name="Close"/></keybind>' "$rc_xml"
+assert_count 1 '<keybind key="W-x"><action name="HideCursor"/></keybind>' "$rc_xml"
+assert_count 0 '<keybind key="W-h"><action name="HideCursor"/></keybind>' "$rc_xml"
+update_labwc_cursor_binding enable
+cp "$rc_xml" "$RUN_TMP/cursor-first"
+update_labwc_cursor_binding enable
+cmp "$rc_xml" "$RUN_TMP/cursor-first"
 
 line="root=/dev/mmcblk0p2 quiet video=HDMI-A-1:1280x720@60 splash"
 line="$(cmdline_without_key "$line" video)"
@@ -247,6 +279,10 @@ assert_equals \
 fake_chromium="$RUN_TMP/fake-chromium"
 cat >"$fake_chromium" <<'EOF'
 #!/usr/bin/env bash
+if [[ "${KIOSK_TEST_IDLE_CRASH:-}" == "yes" && "${*: -1}" == */idle ]]; then
+  sleep 0.3
+  exit 1
+fi
 trap 'exit 0' TERM INT
 while true; do sleep 1; done
 EOF
@@ -297,6 +333,14 @@ kill -0 "$work_pid"
 tr '\0' ' ' <"/proc/$work_pid/cmdline" | grep -Fq -- '--remote-debugging-address=127.0.0.1'
 tr '\0' ' ' <"/proc/$work_pid/cmdline" | grep -Fq -- '--remote-debugging-port=9222'
 
+work_state="$(<"$XDG_RUNTIME_DIR/rpi-kiosk/browser-state")"
+if KIOSK_TEST_IDLE_CRASH=yes bash "$TEST_ROOT/templates/rpi-kiosk-browser" idle >/dev/null 2>&1; then
+  echo "HIBA: a leállt idle Chromium sikeresnek jelzett váltást." >&2
+  exit 1
+fi
+kill -0 "$work_pid"
+assert_equals "$work_state" "$(<"$XDG_RUNTIME_DIR/rpi-kiosk/browser-state")" "Az előző nézet megmarad sikertelen induláskor"
+
 bash "$TEST_ROOT/templates/rpi-kiosk-browser" idle
 idle_pid="$(<"$XDG_RUNTIME_DIR/rpi-kiosk/browser-idle.pid")"
 kill -0 "$idle_pid"
@@ -331,6 +375,19 @@ if kill -0 "$restarted_work_pid" 2>/dev/null; then
   echo "HIBA: a work Chromium-folyamat stop után is fut." >&2
   exit 1
 fi
+
+mkdir -p "$RUN_TMP/no-network"
+cat >"$RUN_TMP/no-network/ping" <<'EOF'
+#!/bin/sh
+sleep 30
+exit 1
+EOF
+chmod +x "$RUN_TMP/no-network/ping"
+sed -i 's/^WAIT_FOR_NETWORK=n$/WAIT_FOR_NETWORK=y/' "$RPI_KIOSK_CONFIG_FILE"
+PATH="$RUN_TMP/no-network:$PATH" timeout -k 2s 6s bash "$TEST_ROOT/templates/rpi-kiosk-browser" work 2>"$RUN_TMP/network-wait.log"
+assert_count 1 'nincs hálózat 2 másodperc után' "$RUN_TMP/network-wait.log"
+bash "$TEST_ROOT/templates/rpi-kiosk-browser" stop
+sed -i 's/^WAIT_FOR_NETWORK=y$/WAIT_FOR_NETWORK=n/' "$RPI_KIOSK_CONFIG_FILE"
 
 cp "$RPI_KIOSK_CONFIG_FILE" "$RUN_TMP/browser-good.env"
 sed -i 's/WORK_DEBUG_PORT=9222/WORK_DEBUG_PORT=70000/' "$RPI_KIOSK_CONFIG_FILE"
@@ -448,17 +505,20 @@ sed '/^browser_pid=""$/,$d' "$TEST_ROOT/templates/rpi-kiosk-netwatch" >"$net_tes
   step=0
   graphical_session_ready() { return 0; }
   current_mode() { printf 'work\n'; }
-  renderer_healthy() { ((step > 0)); }
-  site_available() { ((step != 2)); }
-  restart_browser() { touch "$RUNTIME_DIRECTORY/browser-restarted"; }
+  renderer_healthy() { ((step == 1)); }
+  site_available() { ((step < 2 || step >= 7)); }
+  restart_browser() { printf 'restart\n' >>"$RUNTIME_DIRECTORY/browser-restarted"; }
   log_message() { :; }
   sleep() {
     case "$step" in
-      0|2) test ! -e "$RUNTIME_DIRECTORY/site-ready" ;;
-      1|3) test -f "$RUNTIME_DIRECTORY/site-ready" ;;
+      0|[2-6])
+        test ! -e "$RUNTIME_DIRECTORY/site-ready"
+        test ! -e "$RUNTIME_DIRECTORY/browser-restarted"
+        ;;
+      1|7) test -f "$RUNTIME_DIRECTORY/site-ready" ;;
     esac
-    if ((step == 3)); then
-      test -f "$RUNTIME_DIRECTORY/browser-restarted"
+    if ((step == 7)); then
+      assert_count 1 'restart' "$RUNTIME_DIRECTORY/browser-restarted"
       exit 0
     fi
     step=$((step + 1))

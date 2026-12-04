@@ -10,6 +10,7 @@ update_labwc_cursor_binding() {
 from pathlib import Path
 import re
 import sys
+import xml.etree.ElementTree as ET
 
 path = Path(sys.argv[1])
 mode = sys.argv[2]
@@ -33,8 +34,15 @@ minimal = f'''<?xml version="1.0"?>
 </labwc_config>
 '''
 
-text = path.read_text(encoding="utf-8") if path.exists() else ""
+original = path.read_text(encoding="utf-8") if path.exists() else ""
+if original.strip():
+    ET.fromstring(original)
+text = original
 for start, finish in ((begin, end), (legacy_begin, legacy_end)):
+    if text.count(start) != text.count(finish) or (
+        start in text and text.index(start) > text.index(finish)
+    ):
+        raise SystemExit("Hiányos labwc kurzorblokk, az rc.xml megőrizve.")
     text = re.sub(
         rf"\n?[ \t]*{re.escape(start)}.*?{re.escape(finish)}[ \t]*\n?",
         "\n",
@@ -43,22 +51,16 @@ for start, finish in ((begin, end), (legacy_begin, legacy_end)):
     )
 
 text = re.sub(
-    r'\n?[ \t]*<keybind\s+key="W-h">.*?<action\s+name="HideCursor"\s*/>.*?</keybind>[ \t]*\n?',
+    r'\n?[ \t]*<keybind\s+key="W-h">(?:(?!</keybind>).)*'
+    r'<action\s+name="HideCursor"\s*/>.*?</keybind>[ \t]*\n?',
     "\n",
     text,
     flags=re.S,
 )
-text = re.sub(r"\n{3,}", "\n\n", text)
-
 if mode == "disable":
-    if path.exists():
-        path.write_text(text, encoding="utf-8")
-        import xml.etree.ElementTree as ET
-        ET.parse(path)
-    raise SystemExit(0)
-
-if not text.strip():
-    path.write_text(minimal, encoding="utf-8")
+    pass
+elif not text.strip():
+    text = minimal
 elif re.search(r"<keyboard\b[^>]*/>", text):
     text = re.sub(
         r"<keyboard\b[^>]*/>",
@@ -66,22 +68,20 @@ elif re.search(r"<keyboard\b[^>]*/>", text):
         text,
         count=1,
     )
-    path.write_text(text, encoding="utf-8")
 elif "</keyboard>" in text:
     text = text.replace("</keyboard>", f"{block}\n</keyboard>", 1)
-    path.write_text(text, encoding="utf-8")
 elif "</labwc_config>" in text:
     text = text.replace(
         "</labwc_config>",
         f"  <keyboard>\n{block}\n  </keyboard>\n</labwc_config>",
         1,
     )
-    path.write_text(text, encoding="utf-8")
 else:
     raise SystemExit("A meglévő rc.xml nem értelmezhető biztonságosan.")
 
-import xml.etree.ElementTree as ET
-ET.parse(path)
+if text != original:
+    ET.fromstring(text)
+    path.write_text(text, encoding="utf-8")
 PY
 }
 
@@ -155,21 +155,26 @@ disable_splash_theme() {
     return 0
   fi
 
-  remove_root_file "/etc/dpkg/dpkg.cfg.d/99-rpi-kiosk-splash"
-  remove_root_file "$KIOSK_BIN_DIR/rpi-kiosk-restore-splash"
-  remove_state_flag "splash-rebuild-pending"
   local previous="spinner"
   if sudo test -s "$KIOSK_STATE_DIR/previous-plymouth-theme"; then
     previous="$(sudo cat "$KIOSK_STATE_DIR/previous-plymouth-theme" | tr -d '\r\n')"
   fi
-  if [[ "$previous" != "rpi-kiosk" && -d "/usr/share/plymouth/themes/$previous" ]]; then
-    run_optional_step "Korábbi Plymouth-téma visszaállítása" \
-      sudo plymouth-set-default-theme -R "$previous"
+  if [[ "$previous" =~ ^[a-zA-Z0-9_-]+$ && "$previous" != "rpi-kiosk" && -d "/usr/share/plymouth/themes/$previous" ]]; then
+    run_step "Korábbi Plymouth-téma visszaállítása" \
+      sudo plymouth-set-default-theme -R "$previous" || return "$?"
   else
-    run_optional_step "Alapértelmezett Plymouth-téma visszaállítása" \
-      sudo plymouth-set-default-theme -R --reset
+    run_step "Alapértelmezett Plymouth-téma visszaállítása" \
+      sudo plymouth-set-default-theme -R --reset || return "$?"
   fi
-  sudo rm -rf -- "/usr/share/plymouth/themes/rpi-kiosk"
+  remove_root_file "/etc/dpkg/dpkg.cfg.d/99-rpi-kiosk-splash"
+  remove_root_file "$KIOSK_BIN_DIR/rpi-kiosk-restore-splash"
+  remove_state_flag "splash-rebuild-pending"
+  remove_state_flag "previous-plymouth-theme"
+  local theme_file
+  for theme_file in rpi-kiosk.plymouth rpi-kiosk.script splash.png; do
+    remove_root_file "/usr/share/plymouth/themes/rpi-kiosk/$theme_file"
+  done
+  sudo rmdir -- "/usr/share/plymouth/themes/rpi-kiosk" 2>/dev/null || true
   remove_state_flag "splash-managed"
 }
 

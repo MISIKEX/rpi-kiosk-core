@@ -27,6 +27,7 @@ modules/netwatch.sh                    internet + Chromium renderer watchdog és
 templates/rpi-kiosk-browser            work/idle Chromium folyamatvezérlő
 templates/rpi-kiosk-netwatch           futó watchdog
 templates/rpi-kiosk-chromium-health.py renderer JavaScript health-check
+templates/rpi-kiosk-offline.py          helyi Wayland offline képernyő
 templates/journald/                    korlátozott persistent journal
 templates/plymouth/                    saját rpi-kiosk Plymouth téma
 templates/systemd/                     kezelt systemd egységek
@@ -60,7 +61,7 @@ A megosztott konfigurációkban az alábbi jelölők határolják a telepítő �
 # RPI_KIOSK_MANAGED_END
 ```
 
-Újrafuttatáskor a teljes korábbi blokk törlődik, majd az új állapot egyszer kerül be. A régi `KIOSKPARANCS` blokkokat és a korábbi KIOSK szolgáltatás-/fájlneveket a migráció célzottan eltávolítja.
+Újrafuttatáskor a teljes korábbi blokk törlődik, majd az új állapot egyszer kerül be. Sérült blokk esetén a telepítő megőrzi a fájlt és hibát jelez. A firmware-blokk `[all]` fejléccel indul, így a beállításokat a korábbi hardverszűrők sem korlátozzák. A régi `KIOSKPARANCS` blokkokat és a korábbi KIOSK szolgáltatás-/fájlneveket a migráció célzottan eltávolítja.
 
 A `cmdline.txt` egysoros kernelparancssorát a telepítő paraméterenként szerkeszti. Minden futáskor törli az összes `video=` értéket, a `splash` és a `plymouth.ignore-serial-consoles` paramétert. Rögzített felbontásnál egyetlen új `video=` értéket ír be, bekapcsolt splash esetén pedig visszateszi a két splash-paramétert. A korábbi `console=tty3` bejegyzést `console=tty1` értékre cseréli, és eltávolítja a Raspberry Pi Imager `ds=nocloud;i=rpi-imager-` kezdetű első indítási paraméterét. A work/idle váltáshoz a `consoleblank=0` értéket állítja be, az előző értéket elmenti a kikapcsoláskori visszaállításhoz.
 
@@ -72,7 +73,7 @@ A böngészővezérlő külön work és idle profilt használ. Váltáskor az ú
 
 A work és idle Chromium külön, kizárólag localhoston figyelő DevTools portot használ. A watchdog a DevTools WebSocketen JavaScriptet futtat a rendererben, ezért egy élő, de befagyott Chromium processzt is meg tud különböztetni egy valóban válaszoló böngészőtől.
 
-Ismételt renderer-hiba esetén a watchdog először a Chromiumot indítja újra.
+Elérhető kioszkoldal mellett ismétlődő renderer-hiba esetén a watchdog először a Chromiumot indítja újra. Amíg az aktuális oldal nem elérhető, a helyi offline kép jelenik meg. Az URL visszatérésekor a watchdog egy Chromium-helyreállítást indít.
 A böngésző a grafikus felhasználó külön systemd scope-jában fut, így a
 watchdog-szolgáltatás újraindítása közben is futva marad.
 Három sikertelen helyreállítás után a `systemctl --force reboot` parancsot kéri.

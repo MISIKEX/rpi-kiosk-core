@@ -7,13 +7,21 @@ Ez a repository a kioszkrendszer **egyetlen aktívan karbantartott forrása**.
 ## Támogatott célrendszer
 
 - Raspberry Pi 4
-- Raspberry Pi OS / Debian 13 (Trixie), Desktop
+- Raspberry Pi OS (64 bit), Desktop, Debian 13 (Trixie)
 - Wayland és labwc
 - 1920×1080-as HDMI-monitor
 
 ## Gyors telepítés
 
-A következő parancs a fent megjelölt Raspberry Pi célgépre való; a fejlesztői munkaállomáson ne futtasd.
+Új Pi-n a Raspberry Pi OS Desktop első indítása után állítsd be a hálózatot,
+valamint a labwc/Wayland asztali munkamenetet automatikus bejelentkezéssel a
+kioszk felhasználójához. Ezt ellenőrizd a Raspberry Pi Control Centre
+rendszerbeállításaiban. [Hivatalos Raspberry Pi útmutató](https://www.raspberrypi.com/documentation/computers/configuration.html)
+
+A `--fleet` profil a működő flotta beállításait adja új géphez. A kezelőpanel
+az ARES, a kioszkoldal 20 másodperc tétlenség után indul, a Chromium inkognitóban
+fut. Az egyedi bootlogó és a helyi offline kép része a profilnak. Az SSH- és
+Tailscale-hozzáférést az adott géphez külön kell beállítani.
 
 A telepítő már az első futáskor törli a `cmdline.txt` összes korábbi `video=` értékét. Rögzített felbontásnál a kiválasztott kijelzőmódot írja be. A `splash` és `plymouth.ignore-serial-consoles` paramétereket is törli, és csak bekapcsolt splash esetén írja vissza. Ha egyedi kijelzőmódot használsz, telepítés előtt jegyezd fel. A további bootmódosításokat a [kezelt konfigurációk leírása](docs/ARCHITECTURE.md#kezelt-konfigurációk) részletezi.
 
@@ -28,12 +36,19 @@ tmpdir="$(mktemp -d)" && (
   git clone --depth 1 https://github.com/MISIKEX/rpi-kiosk-core.git "$tmpdir"
   cd "$tmpdir"
 
-  chmod +x kiosk_setup.sh
-  ./kiosk_setup.sh
+  bash kiosk_setup.sh --fleet
 )
 ```
 
-Ugyanez a parancs később újra futtatható. A telepítő a saját fájljait és megjelölt konfigurációs blokkjait frissíti, nem készít duplikált bejegyzéseket.
+Az összegzés telepítés nélkül is megtekinthető a `bash kiosk_setup.sh --fleet --plan`
+paranccsal. Már konfigurált gépen a `bash kiosk_setup.sh` interaktív útvonalat
+használd, ahol a gép egyedi opciói megadhatók.
+
+Mindhárom kép a forrás része:
+
+- `_assets/splashscreens/splash.png` – a saját Plymouth bootlogó
+- `templates/kiosk-halozatikapcsolat.jpg` – helyi kép hálózatra várakozáskor
+- `_assets/wallpaper/wallpaper.png` – választható asztali háttér az interaktív telepítőben
 
 ## Működés
 
@@ -56,7 +71,7 @@ Alapértelmezett működés:
 
 - internetellenőrzés 30 másodpercenként, a Chromium ellenőrzésétől függetlenül;
 - legfeljebb 5 perc folyamatos teljes internetkimaradás után kényszerített rendszer-újraindítás;
-- 3 egymást követő renderer-hiba után Chromium `force-restart`;
+- elérhető kioszkoldal mellett 3 egymást követő renderer-hiba után Chromium `force-restart`;
 - 3 egymást követő sikertelen Chromium-helyreállítás után kényszerített rendszer-újraindítás;
 - a systemd hardveres reboot-watchdog 30 másodperc után reseteli a Pi-t, ha a szabályos reboot a végső leállítási fázisban beragad;
 - az aktuális work/idle URL elérhetőségének figyelése;

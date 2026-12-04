@@ -1,23 +1,15 @@
 # KIOSK mód telepítése
 
-Normál felhasználóként futtasd az alábbi parancsot. A telepítő csak a szükséges műveleteknél kér `sudo` jogosultságot.
+A [gyors telepítés](README.md#gyors-telepítés) az új Raspberry Pi OS Desktop
+gépekhez a flotta profilt használja. A meglévő kioszkokhoz ugyanott található
+az interaktív telepítés belépési pontja.
 
-A telepítő minden futáskor újra beállítja a `cmdline.txt` kijelző- és splash-paramétereit. A korábbi `video=` értékek törlődnek, a `splash` és a `plymouth.ignore-serial-consoles` pedig csak bekapcsolt splash esetén kerül vissza. Egyedi kijelzőmód esetén a telepítés előtt jegyezd fel a jelenlegi értékeket. A további bootmódosításokat a [kezelt konfigurációk leírása](docs/ARCHITECTURE.md#kezelt-konfigurációk) részletezi.
+Az első újraindítás után ellenőrizd a bootlogót, a labwc munkamenetet,
+a Chromium aktív és 20 másodperc után megjelenő inaktív nézetét. A két
+felügyeleti szolgáltatás állapota a kioszk felhasználójaként ellenőrizhető.
 
 ```bash
-tmpdir="$(mktemp -d)" && (
-  set -e
-  trap 'cd ~; rm -rf "$tmpdir"' EXIT
-
-  echo "TEMP mappa: $tmpdir"
-  git clone --depth 1 https://github.com/MISIKEX/rpi-kiosk-core.git "$tmpdir"
-  cd "$tmpdir"
-
-  chmod +x kiosk_setup.sh
-  ./kiosk_setup.sh
-)
+systemctl is-active rpi-kiosk-netwatch.service
+systemctl --user is-active rpi-kiosk-offline.service
+iw dev wlan0 get power_save
 ```
-
-A források a futás végén automatikusan törlődnek. Módosítás vagy új modul beállítása esetén ugyanaz a parancs újra futtatható: a telepítő felülírja a saját fájljait, és lecseréli a korábban megjelölt konfigurációs blokkokat.
-
-Az alapértelmezett célrendszer Raspberry Pi 4, Debian 13/Trixie Desktop, labwc/Wayland és 1920×1080-as HDMI-monitor.

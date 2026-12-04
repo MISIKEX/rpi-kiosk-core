@@ -26,10 +26,10 @@ ENABLE_CHROMIUM="y"
 ENABLE_GREETD="n"
 ENABLE_BROWSER="y"
 ENABLE_INCOGNITO="n"
-ENABLE_NET_WAIT="n"
+ENABLE_NET_WAIT="y"
 PING_HOST="1.1.1.1"
 NETWORK_WAIT_SECONDS="30"
-WORK_URL="http://192.168.1.40:18006"
+WORK_URL="http://192.168.1.20:18006"
 ENABLE_IDLE="y"
 IDLE_URL="https://kiosk.athq.cc"
 IDLE_TIMEOUT="20"
@@ -161,7 +161,7 @@ ask_yes_no() {
   local hint input
   [[ "$default" == "y" ]] && hint="I/n" || hint="i/N"
   while true; do
-    read -r -p "$prompt [$hint]: " input
+    read -r -p "$prompt [$hint]: " input || die "A válaszbevitel megszakadt."
     input="${input:-$default}"
     case "${input,,}" in
       y|yes|i|igen) printf 'y\n'; return 0 ;;
@@ -175,7 +175,7 @@ ask_value() {
   local prompt="$1"
   local default="$2"
   local value
-  read -r -p "$prompt [alapértelmezett: $default]: " value
+  read -r -p "$prompt [alapértelmezett: $default]: " value || die "A válaszbevitel megszakadt."
   printf '%s\n' "${value:-$default}"
 }
 
@@ -185,7 +185,7 @@ ask_positive_integer() {
   local maximum="${3:-}"
   local value
   while true; do
-    read -r -p "$prompt [alapértelmezett: $default]: " value
+    read -r -p "$prompt [alapértelmezett: $default]: " value || die "A válaszbevitel megszakadt."
     value="${value:-$default}"
     if [[ "$value" =~ ^[1-9][0-9]*$ ]]; then
       if [[ -n "$maximum" ]] && { ((${#value} > ${#maximum})) || ((value > maximum)); }; then
@@ -212,6 +212,7 @@ ask_choice() {
     fi
     warn "Érvénytelen választás."
   done
+  die "A válaszbevitel megszakadt."
 }
 
 print_choice() {
@@ -347,9 +348,18 @@ strip_managed_blocks() {
     -v end="$MANAGED_END" \
     -v legacy_begin="$LEGACY_BEGIN" \
     -v legacy_end="$LEGACY_END" '
-      $0 == begin || $0 == legacy_begin { skipping=1; next }
-      $0 == end || $0 == legacy_end { skipping=0; next }
-      !skipping { print }
+      $0 == begin || $0 == legacy_begin {
+        if (expected) exit 1
+        expected = ($0 == begin ? end : legacy_end)
+        next
+      }
+      $0 == end || $0 == legacy_end {
+        if ($0 != expected) exit 1
+        expected = ""
+        next
+      }
+      !expected { print }
+      END { if (expected) exit 1 }
     ' "$source" >"$target"
 }
 
@@ -372,7 +382,8 @@ update_managed_block() {
     : >"$current"
   fi
 
-  strip_managed_blocks "$current" "$cleaned"
+  strip_managed_blocks "$current" "$cleaned" ||
+    die "Hibás kezelt blokk, a fájl megőrizve: $target"
   awk 'NF { last=NR } { lines[NR]=$0 } END { for (i=1; i<=last; i++) print lines[i] }' "$cleaned" >"$output"
 
   if [[ -n "$content" ]]; then
@@ -416,6 +427,13 @@ verify_root_file() {
   sudo test -s "$path" || die "Az ellenőrzés során hiányzó vagy üres fájl: $path"
 }
 
+verify_installed_asset() {
+  local source="$1" destination="$2"
+  verify_root_file "$destination"
+  cmp -s -- "$SCRIPT_DIR/$source" "$destination" ||
+    die "A telepített kép eltér a forrástól: $destination"
+}
+
 verify_installation() {
   section "Telepítés ellenőrzése"
   verify_root_file "/etc/NetworkManager/conf.d/99-rpi-kiosk-wifi.conf"
@@ -439,13 +457,13 @@ verify_installation() {
       die "A telepített böngészővezérlő szintaktikailag hibás."
     if is_yes "$ENABLE_NETWATCH"; then
       verify_root_file "$KIOSK_BIN_DIR/rpi-kiosk-offline"
-      verify_root_file "$KIOSK_SHARE_DIR/kiosk-halozatikapcsolat.jpg"
+      verify_installed_asset "templates/kiosk-halozatikapcsolat.jpg" "$KIOSK_SHARE_DIR/kiosk-halozatikapcsolat.jpg"
       verify_root_file "/etc/systemd/user/rpi-kiosk-offline.service"
     fi
   fi
 
   if is_yes "$ENABLE_WALLPAPER"; then
-    verify_root_file "$KIOSK_SHARE_DIR/wallpaper.png"
+    verify_installed_asset "_assets/wallpaper/wallpaper.png" "$KIOSK_SHARE_DIR/wallpaper.png"
   fi
 
   if is_yes "$ENABLE_CURSOR_HIDE"; then
@@ -460,6 +478,7 @@ PY
   fi
 
   if is_yes "$ENABLE_SPLASH"; then
+    verify_installed_asset "_assets/splashscreens/splash.png" "/usr/share/plymouth/themes/rpi-kiosk/splash.png"
     verify_root_file "/usr/share/plymouth/themes/rpi-kiosk/rpi-kiosk.plymouth"
     verify_root_file "/etc/dpkg/dpkg.cfg.d/99-rpi-kiosk-splash"
     sudo test -x "$KIOSK_BIN_DIR/rpi-kiosk-restore-splash" ||

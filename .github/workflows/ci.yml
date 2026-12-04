@@ -16,15 +16,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 2
+          persist-credentials: false
 
       - name: Check whitespace
         run: git diff --check HEAD^ HEAD
 
-      - name: Install ShellCheck
-        run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - name: Install validation tools
+        run: sudo apt-get update && sudo apt-get install -y shellcheck python3-pil
 
       - name: Run ShellCheck
         run: |
@@ -38,6 +39,22 @@ jobs:
 
       - name: Validate Python helpers
         run: python3 -m py_compile templates/rpi-kiosk-chromium-health.py templates/rpi-kiosk-offline.py
+
+      - name: Decode installation images
+        run: |
+          /usr/bin/python3 - <<'PY'
+          from PIL import Image
+
+          images = {
+              "_assets/wallpaper/wallpaper.png": ("PNG", (1920, 1080)),
+              "_assets/splashscreens/splash.png": ("PNG", (995, 749)),
+              "templates/kiosk-halozatikapcsolat.jpg": ("JPEG", (1920, 1080)),
+          }
+          for path, (format_name, size) in images.items():
+              with Image.open(path) as image:
+                  assert (image.format, image.size) == (format_name, size), path
+                  image.load()
+          PY
 
       - name: Run installer tests
         run: bash tests/test.sh

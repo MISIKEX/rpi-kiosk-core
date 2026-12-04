@@ -192,6 +192,9 @@ apply_boot_config() {
     content+="dtparam=audio=off"$'\n'
   fi
 
+  if [[ -n "$content" ]]; then
+    content=$'[all]\n'"$content"
+  fi
   update_managed_block "$BOOT_CONFIG" "$content" y 0644
   success "Firmware konfiguráció frissítve kezelt blokkban."
 }

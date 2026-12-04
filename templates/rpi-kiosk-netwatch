@@ -133,15 +133,15 @@ current_mode() {
   esac
 }
 
-current_debug_port() {
-  case "$(current_mode)" in
+debug_port() {
+  case "$1" in
     idle) printf '%s\n' "$IDLE_DEBUG_PORT" ;;
     *) printf '%s\n' "$WORK_DEBUG_PORT" ;;
   esac
 }
 
-current_target_url() {
-  case "$(current_mode)" in
+target_url() {
+  case "$1" in
     idle) printf '%s\n' "$IDLE_URL" ;;
     *) printf '%s\n' "$WORK_URL" ;;
   esac
@@ -149,7 +149,7 @@ current_target_url() {
 
 site_available() {
   local url
-  url="$(current_target_url)"
+  url="$(target_url "$1")"
   command -v curl >/dev/null 2>&1 || return 1
   curl -fsSL --max-time 10 -o /dev/null "$url" >/dev/null 2>&1
 }
@@ -159,7 +159,7 @@ screen_ready() {
   [[ -n "${RUNTIME_DIRECTORY:-}" ]] || return 0
   if [[ "$status" == "yes" ]]; then
     [[ -f "$RUNTIME_DIRECTORY/$marker" ]] || touch -- "$RUNTIME_DIRECTORY/$marker"
-  else
+  elif [[ -e "$RUNTIME_DIRECTORY/$marker" ]]; then
     rm -f -- "$RUNTIME_DIRECTORY/$marker"
   fi
 }
@@ -167,7 +167,7 @@ screen_ready() {
 renderer_healthy() {
   local uid port url
   uid="$(browser_uid)" || return 1
-  port="$(current_debug_port)"
+  port="$(debug_port "$1")"
   pgrep -u "$uid" -f 'chromium.*--kiosk' >/dev/null 2>&1 || return 1
   url="$(timeout -k 2s 12s "$BROWSER_HEALTH" "$port" 2>/dev/null)" || return 1
   [[ "$url" =~ ^https?:// ]]
@@ -190,12 +190,12 @@ restart_browser() {
     "$BROWSER_BIN" force-restart >/dev/null 2>&1 || return 1
 
   sleep "$BROWSER_RESTART_SETTLE_SECONDS"
-  renderer_healthy
+  renderer_healthy "$(current_mode)"
 }
 
 watch_browser() {
   local browser_fail_count=0 browser_restart_failures=0
-  local site_was_down=0 last_mode="" mode site_up renderer_up
+  local site_was_down=0 last_mode="" mode site_up
 
   while true; do
     if ! graphical_session_ready; then
@@ -211,15 +211,34 @@ watch_browser() {
     fi
 
     site_up=no
-    if site_available; then
+    if site_available "$mode"; then
       site_up=yes
-    else
+    fi
+    if [[ "$(current_mode)" != "$mode" ]]; then
+      continue
+    fi
+    if [[ "$site_up" == "no" ]]; then
       screen_ready site-ready no
+      if ((site_was_down == 0)); then
+        log_message "Az aktuális kioszk URL nem érhető el ($mode)."
+        site_was_down=1
+      fi
+      browser_fail_count=0
+      browser_restart_failures=0
+      sleep "$CHECK_INTERVAL_SECONDS"
+      continue
     fi
 
-    renderer_up=no
-    if renderer_healthy; then
-      renderer_up=yes
+    if ((site_was_down == 1)); then
+      log_message "Az aktuális kioszk URL újra elérhető; Chromium friss helyreállítása."
+      site_was_down=0
+      if restart_browser && [[ "$(current_mode)" == "$mode" ]]; then
+        screen_ready site-ready yes
+      fi
+    elif renderer_healthy "$mode"; then
+      if [[ "$(current_mode)" == "$mode" ]]; then
+        screen_ready site-ready yes
+      fi
       browser_fail_count=0
       browser_restart_failures=0
     else
@@ -229,7 +248,9 @@ watch_browser() {
       fi
       if ((browser_fail_count >= BROWSER_FAIL_CHECKS)); then
         if restart_browser; then
-          renderer_up=yes
+          if [[ "$(current_mode)" == "$mode" ]]; then
+            screen_ready site-ready yes
+          fi
           log_message "Chromium sikeresen helyreállt."
           browser_fail_count=0
           browser_restart_failures=0
@@ -245,24 +266,6 @@ watch_browser() {
       fi
     fi
 
-    if [[ "$site_up" == "yes" ]]; then
-      if ((site_was_down == 1)); then
-        log_message "Az aktuális kioszk URL újra elérhető; Chromium friss helyreállítása."
-        renderer_up=no
-        if restart_browser >/dev/null 2>&1; then
-          renderer_up=yes
-        fi
-        site_was_down=0
-      fi
-      if [[ "$renderer_up" == "yes" ]]; then
-        screen_ready site-ready yes
-      fi
-    else
-      if ((site_was_down == 0)); then
-        log_message "Az aktuális kioszk URL nem érhető el: $(current_target_url)"
-        site_was_down=1
-      fi
-    fi
     sleep "$CHECK_INTERVAL_SECONDS"
   done
 }

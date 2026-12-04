@@ -121,8 +121,8 @@ valid_managed_pid() {
   [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
   kill -0 "$pid" 2>/dev/null || return 1
   [[ -r "/proc/$pid/cmdline" ]] || return 1
-  tr '\0' ' ' <"/proc/$pid/cmdline" |
-    grep -Fq -- "--user-data-dir=$profile"
+  grep -zFxq -- "--user-data-dir=$profile" "/proc/$pid/cmdline" &&
+    grep -zFxq -- '--kiosk' "/proc/$pid/cmdline"
 }
 
 current_pid() {
@@ -137,7 +137,7 @@ current_pid() {
 
 stop_browser() {
   local mode="$1"
-  local file pid attempt
+  local file pid
   file="$(pid_file "$mode")"
   if ! pid="$(current_pid "$mode")"; then
     rm -f -- "$file"
@@ -145,11 +145,11 @@ stop_browser() {
   fi
 
   kill -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
-  for attempt in {1..30}; do
+  for _ in {1..30}; do
     kill -0 "$pid" 2>/dev/null || break
     sleep 0.1
   done
-  if kill -0 "$pid" 2>/dev/null; then
+  if valid_managed_pid "$mode" "$pid"; then
     kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
   fi
   rm -f -- "$file"
@@ -157,20 +157,22 @@ stop_browser() {
 
 wait_for_network() {
   [[ "$WAIT_FOR_NETWORK" == "y" ]] || return 0
-  local attempt
-  for ((attempt = 1; attempt <= NETWORK_WAIT_SECONDS; attempt++)); do
-    if ping -c 1 -W 1 "$PING_HOST" >/dev/null 2>&1; then
-      return 0
-    fi
-    sleep 1
-  done
+  # The host is passed as a positional argument to the timed child shell.
+  # shellcheck disable=SC2016
+  if timeout -k 1s "${NETWORK_WAIT_SECONDS}s" bash -c '
+    until ping -n -c 1 -W 1 -- "$1"; do
+      sleep 1
+    done
+  ' bash "$PING_HOST" >/dev/null 2>&1; then
+    return 0
+  fi
   echo "Figyelem: nincs hálózat ${NETWORK_WAIT_SECONDS} másodperc után; a Chromium elindul." >&2
 }
 
 launch_browser() {
   local mode="$1"
   local url="$2"
-  local profile log pid_path browser_pid attempt port
+  local profile log pid_path browser_pid port
   profile="$(profile_dir "$mode")"
   log="$(log_file "$mode")"
   pid_path="$(pid_file "$mode")"
@@ -190,7 +192,6 @@ launch_browser() {
     --password-store=basic
     --remote-debugging-address=127.0.0.1
     "--remote-debugging-port=$port"
-    "--remote-allow-origins=*"
     "--user-data-dir=$profile"
   )
   [[ "$INCOGNITO_MODE" == "y" ]] && flags+=(--incognito)
@@ -202,13 +203,14 @@ launch_browser() {
   browser_pid=$!
   printf '%s\n' "$browser_pid" >"$pid_path"
 
-  for attempt in {1..30}; do
+  for _ in {1..30}; do
     if valid_managed_pid "$mode" "$browser_pid"; then
       return 0
     fi
     kill -0 "$browser_pid" 2>/dev/null || break
     sleep 0.1
   done
+  rm -f -- "$pid_path"
   echo "A Chromium '$mode' példánya nem indult el. Napló: $log" >&2
   return 1
 }
@@ -237,5 +239,10 @@ launch_browser "$MODE" "$target_url"
 # Normál work/idle váltásnál az új nézet előbb indul el. A két mód külön
 # localhost DevTools portot használ, ezért az átfedés nem okoz portütközést.
 sleep 0.8
+if ! current_pid "$MODE" >/dev/null; then
+  rm -f -- "$(pid_file "$MODE")"
+  echo "A Chromium '$MODE' példánya idő előtt leállt. Napló: $(log_file "$MODE")" >&2
+  exit 1
+fi
 stop_browser "$opposite_mode"
 printf '%s\n' "$expected_state" >"$STATE_FILE"

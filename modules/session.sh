@@ -28,7 +28,17 @@ detect_legacy_managed_greetd() {
 }
 
 enable_greetd_session() {
-  local config
+  local config alias_path="/etc/systemd/system/display-manager.service"
+  local enable_options=()
+  if [[ -L "$alias_path" ]]; then
+    case "$(basename "$(readlink -f "$alias_path")")" in
+      lightdm.service) enable_options+=(--force) ;;
+      greetd.service) ;;
+      *) die "A greetd beállítása előtt ellenőrizd a meglévő display managert." ;;
+    esac
+  elif [[ -e "$alias_path" ]]; then
+    die "A display-manager.service egyedi fájl, a greetd nem veheti át."
+  fi
   if ! has_state_flag "greetd-managed" &&
     ! detect_legacy_managed_greetd &&
     sudo test -f "/etc/greetd/config.toml"; then
@@ -47,7 +57,7 @@ user = \"$CURRENT_USER\"
 "
   write_root_content "/etc/greetd/config.toml" 0644 "$config"
 
-  run_step "greetd szolgáltatás engedélyezése" sudo systemctl enable greetd.service
+  run_step "greetd szolgáltatás engedélyezése" sudo systemctl enable "${enable_options[@]}" greetd.service
   run_optional_step "Grafikus rendszerindítás beállítása" \
     sudo systemctl set-default graphical.target
 

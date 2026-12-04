@@ -11,3 +11,4 @@
 templates/rpi-kiosk-* text eol=lf
 templates/cec/rpi-kiosk-cec text eol=lf
 *.png binary
+*.jpg binary

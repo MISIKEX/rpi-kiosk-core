@@ -5,7 +5,7 @@ package_available() {
 }
 
 build_package_list() {
-  local requested=()
+  local requested=(python3 util-linux)
   local package_name
 
   if is_yes "$ENABLE_WAYLAND"; then
@@ -23,9 +23,6 @@ build_package_list() {
   if is_yes "$ENABLE_CURSOR_HIDE"; then
     requested+=(wtype)
   fi
-  if is_yes "$ENABLE_CURSOR_HIDE" || { is_yes "$ENABLE_NETWATCH" && is_yes "$ENABLE_BROWSER"; }; then
-    requested+=(python3)
-  fi
   if is_yes "$ENABLE_NETWATCH" && is_yes "$ENABLE_BROWSER"; then
     requested+=(dbus-user-session python3-gi gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1)
   fi
@@ -41,8 +38,6 @@ build_package_list() {
   if is_yes "$ENABLE_GREETD"; then
     requested+=(greetd dbus-user-session)
   fi
-  requested+=(util-linux)
-
   declare -g -a INSTALL_PACKAGES=()
   declare -A seen=()
   for package_name in "${requested[@]}"; do

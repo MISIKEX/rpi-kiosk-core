@@ -38,7 +38,7 @@ collect_configuration() {
       warn "A kioszk-autostart Chromiumot igényel; a Chromium telepítése automatikusan bekapcsolva."
       ENABLE_CHROMIUM="y"
     fi
-    WORK_URL="$(ask_value "Kezelőpanel URL" "http://192.168.1.20:18006")"
+    WORK_URL="$(ask_value "Kezelőpanel URL" "$WORK_URL")"
     validate_http_url "$WORK_URL" || die "Érvénytelen kezelőpanel URL: $WORK_URL"
 
     ENABLE_INCOGNITO="$(ask_yes_no "Induljon a Chromium inkognitó módban?" "n")"
@@ -51,7 +51,7 @@ collect_configuration() {
 
     ENABLE_IDLE="$(ask_yes_no "Kapcsoljuk be az inaktív KIOSK képernyőt?" "y")"
     if is_yes "$ENABLE_IDLE"; then
-      IDLE_URL="$(ask_value "Inaktív KIOSK URL" "https://kiosk.athq.cc")"
+      IDLE_URL="$(ask_value "Inaktív KIOSK URL" "$IDLE_URL")"
       validate_http_url "$IDLE_URL" || die "Érvénytelen inaktív KIOSK URL: $IDLE_URL"
       IDLE_TIMEOUT="$(ask_positive_integer "Hány másodperc inaktivitás után váltson KIOSK nézetre?" "20")"
     fi
@@ -67,14 +67,18 @@ collect_configuration() {
   FORCE_RESOLUTION="$(ask_yes_no "Kényszerítsük a kijelzőt 1920x1080@60 módra?" "y")"
   if is_yes "$FORCE_RESOLUTION"; then
     DISPLAY_OUTPUT="$(ask_value "Wayland/DRM kijelző neve" "$(detect_display_output)")"
-    DISPLAY_MODE="$(ask_value "Kijelzőmód" "1920x1080@60")"
     validate_display_name "$DISPLAY_OUTPUT" || die "Érvénytelen kijelzőnév: $DISPLAY_OUTPUT"
+    DISPLAY_MODE="$(ask_value "Kijelzőmód" "1920x1080@60")"
     validate_display_mode "$DISPLAY_MODE" || die "Érvénytelen kijelzőmód: $DISPLAY_MODE"
   fi
 
   ENABLE_ROTATION="$(ask_yes_no "Szükséges a kijelző elforgatása?" "n")"
   if is_yes "$ENABLE_ROTATION"; then
     DISPLAY_TRANSFORM="$(ask_choice "Kijelző tájolása" "normal" "90" "180" "270")"
+    if ! is_yes "$FORCE_RESOLUTION"; then
+      DISPLAY_OUTPUT="$(ask_value "Wayland/DRM kijelző neve" "$(detect_display_output)")"
+      validate_display_name "$DISPLAY_OUTPUT" || die "Érvénytelen kijelzőnév: $DISPLAY_OUTPUT"
+    fi
   fi
 
   ENABLE_HDMI_AUDIO="$(ask_yes_no "Tiltsuk le az analóg hangot, hogy a HDMI legyen az elsődleges?" "y")"
@@ -100,6 +104,38 @@ collect_configuration() {
   fi
 }
 
+collect_fleet_configuration() {
+  ENABLE_INCOGNITO="y"
+  ENABLE_WALLPAPER="n"
+  DISPLAY_OUTPUT="$(detect_display_output)"
+}
+
+verify_fleet_target() {
+  local model config
+  [[ -r /proc/device-tree/model ]] || die "A flotta profil Raspberry Pi 4-re telepíthető."
+  model="$(tr -d '\0' </proc/device-tree/model)"
+  [[ "$model" == *"Raspberry Pi 4"* && "$(dpkg --print-architecture)" == "arm64" ]] ||
+    die "A flotta profilhoz 64 bites Raspberry Pi 4 szükséges."
+  [[ -f /etc/rpi-issue && -f "$BOOT_CONFIG" && -f "$BOOT_CMDLINE" ]] ||
+    die "A flotta profilhoz Raspberry Pi OS Desktop szükséges, csatolt bootpartícióval."
+  # shellcheck disable=SC1091
+  source /etc/os-release
+  [[ "${VERSION_CODENAME:-}" == "trixie" ]] || die "A flotta profil Raspberry Pi OS Trixie rendszerhez készült."
+  [[ ! -e "$KIOSK_ETC_DIR/browser.env" ]] ||
+    die "Már van kioszkbeállítás ezen a gépen. Használd az interaktív telepítőt."
+  [[ "$(systemctl get-default)" == "graphical.target" ]] &&
+    systemctl is-enabled --quiet lightdm.service &&
+    [[ -f /usr/share/wayland-sessions/rpd-labwc.desktop ]] ||
+    die "Állítsd be a Raspberry Pi Desktop labwc/Wayland munkamenetét."
+  config="$(sudo /usr/sbin/lightdm --show-config 2>&1)" || die "A LightDM konfiguráció nem olvasható."
+  awk -v user="$CURRENT_USER" '
+    $NF == "autologin-user=" user { autologin = 1 }
+    $NF == "autologin-session=rpd-labwc" { wayland = 1 }
+    END { exit !(autologin && wayland) }
+  ' <<<"$config" ||
+    die "A Raspberry Pi Desktop automatikus bejelentkezését állítsd be a jelenlegi felhasználóhoz."
+}
+
 show_plan() {
   section "Összegzés"
   print_choice "APT csomaglista frissítés" "$ASK_APT_UPDATE"
@@ -114,11 +150,18 @@ show_plan() {
     if is_yes "$ENABLE_IDLE"; then
       info "Inaktív oldal: $IDLE_URL (${IDLE_TIMEOUT} mp)"
     fi
+    print_choice "Inkognitó mód" "$ENABLE_INCOGNITO"
+    if is_yes "$ENABLE_NET_WAIT"; then
+      info "Hálózatra várás: legfeljebb $NETWORK_WAIT_SECONDS mp ($PING_HOST)"
+    fi
   fi
   print_choice "Kurzor automatikus elrejtése" "$ENABLE_CURSOR_HIDE"
   print_choice "Alu-Technika háttér" "$ENABLE_WALLPAPER"
   print_choice "Saját Plymouth splash téma" "$ENABLE_SPLASH"
   print_choice "1080p kijelzőmód" "$FORCE_RESOLUTION"
+  if is_yes "$FORCE_RESOLUTION"; then
+    info "Kijelző: $DISPLAY_OUTPUT ($DISPLAY_MODE)"
+  fi
   print_choice "HDMI-hang elsődlegessé tétele" "$ENABLE_HDMI_AUDIO"
   print_choice "HDMI-CEC" "$ENABLE_CEC"
   print_choice "Internet + Chromium KIOSK watchdog" "$ENABLE_NETWATCH"
@@ -126,6 +169,9 @@ show_plan() {
 
 apply_configuration() {
   acquire_sudo
+  if is_yes "$1"; then
+    verify_fleet_target
+  fi
   apply_package_changes
   prepare_managed_directories
 
@@ -141,25 +187,44 @@ apply_configuration() {
 }
 
 main() {
+  local fleet="n" plan_only="n" confirmation arg
+  for arg in "$@"; do
+    case "$arg" in
+      --fleet) fleet="y" ;;
+      --plan) plan_only="y" ;;
+      -h|--help)
+        printf 'Használat: bash kiosk_setup.sh [--fleet] [--plan]\n'
+        return 0
+        ;;
+      *) die "Ismeretlen kapcsoló: $arg" ;;
+    esac
+  done
   init_runtime
   banner
   preflight
-  collect_configuration
+  if is_yes "$fleet"; then
+    info "Flotta profil új Raspberry Pi OS Desktop géphez."
+    collect_fleet_configuration
+  else
+    collect_configuration
+  fi
   show_plan
+  if is_yes "$plan_only"; then
+    return 0
+  fi
 
-  if ! is_yes "$(ask_yes_no "Alkalmazzuk ezeket a beállításokat?" "y")"; then
+  confirmation="$(ask_yes_no "Alkalmazzuk ezeket a beállításokat?" "y")"
+  if ! is_yes "$confirmation"; then
     info "A telepítés módosítás nélkül megszakítva."
     return 0
   fi
 
-  apply_configuration
+  apply_configuration "$fleet"
 
   section "Kész"
   success "A kioszk telepítése és ellenőrzése sikeresen befejeződött."
-  info "A telepítő forrásai a TEMP könyvtárral együtt automatikusan törlődnek."
-  info "A tartós fájlok kizárólag az /etc/rpi-kiosk, /usr/local és a labwc konfiguráció kezelt részei."
-
-  if is_yes "$(ask_yes_no "Indítsuk újra most a Raspberry Pi-t?" "y")"; then
+  confirmation="$(ask_yes_no "Indítsuk újra most a Raspberry Pi-t?" "y")"
+  if is_yes "$confirmation"; then
     success "Újraindítás..."
     sudo systemctl reboot
   else
