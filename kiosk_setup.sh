@@ -152,7 +152,7 @@ show_plan() {
     fi
     print_choice "Inkognitó mód" "$ENABLE_INCOGNITO"
     if is_yes "$ENABLE_NET_WAIT"; then
-      info "Hálózatra várás: legfeljebb $NETWORK_WAIT_SECONDS mp ($PING_HOST)"
+      info "Hálózatra várás induláskor: legfeljebb $NETWORK_WAIT_SECONDS mp ($PING_HOST)"
     fi
   fi
   print_choice "Kurzor automatikus elrejtése" "$ENABLE_CURSOR_HIDE"

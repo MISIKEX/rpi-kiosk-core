@@ -113,16 +113,28 @@ debug_port() {
   esac
 }
 
+kiosk_arguments_match() {
+  local cmdline="$1" profile="$2" executable="$3" title
+  if grep -zFxq -- "--user-data-dir=$profile" "$cmdline" &&
+    grep -zFxq -- '--kiosk' "$cmdline"; then
+    return 0
+  fi
+
+  # Raspberry Pi OS Chromium can rewrite argv as one space-separated process title.
+  executable="${executable% (deleted)}"
+  [[ "$executable" == */chromium ]] || return 1
+  IFS= read -r -d '' title <"$cmdline" || return 1
+  [[ "$title" == "$executable "* &&
+    " $title " == *' --kiosk '* &&
+    " $title " == *" --user-data-dir=$profile "* ]]
+}
+
 valid_managed_pid() {
-  local mode="$1"
-  local pid="$2"
-  local profile
-  profile="$(profile_dir "$mode")"
+  local mode="$1" pid="$2" executable
   [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
   kill -0 "$pid" 2>/dev/null || return 1
-  [[ -r "/proc/$pid/cmdline" ]] || return 1
-  grep -zFxq -- "--user-data-dir=$profile" "/proc/$pid/cmdline" &&
-    grep -zFxq -- '--kiosk' "/proc/$pid/cmdline"
+  executable="$(readlink "/proc/$pid/exe")" || return 1
+  kiosk_arguments_match "/proc/$pid/cmdline" "$(profile_dir "$mode")" "$executable"
 }
 
 current_pid() {
@@ -230,7 +242,9 @@ if [[ "$force_restart" != "y" ]] &&
   exit 0
 fi
 
-wait_for_network
+if ! current_pid "$opposite_mode" >/dev/null; then
+  wait_for_network
+fi
 if current_pid "$MODE" >/dev/null; then
   stop_browser "$MODE"
 fi

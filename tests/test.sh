@@ -276,6 +276,18 @@ assert_equals \
   "Raspberry Pi Imager NoCloud bootmaradvány eltávolítása"
 
 # A Chromium-vezérlő integrációs tesztje egy izolált, alvó próbafolyamattal.
+# A Raspberry Pi Chromium a saját argv-ját egyetlen folyamattitulussá alakíthatja.
+sed -n '/^kiosk_arguments_match() {$/,/^}$/p' "$TEST_ROOT/templates/rpi-kiosk-browser" >"$RUN_TMP/browser-argument-check"
+# shellcheck disable=SC1091
+source "$RUN_TMP/browser-argument-check"
+printf '/usr/lib/chromium/chromium --kiosk --user-data-dir=/profiles/idle --incognito\0' >"$RUN_TMP/cmdline"
+kiosk_arguments_match "$RUN_TMP/cmdline" /profiles/idle /usr/lib/chromium/chromium
+kiosk_arguments_match "$RUN_TMP/cmdline" /profiles/idle "/usr/lib/chromium/chromium (deleted)"
+if kiosk_arguments_match "$RUN_TMP/cmdline" /profiles/id /usr/lib/chromium/chromium; then
+  echo "HIBA: a böngészővezérlő összekeverte a hasonló nevű profilokat." >&2
+  exit 1
+fi
+
 fake_chromium="$RUN_TMP/fake-chromium"
 cat >"$fake_chromium" <<'EOF'
 #!/usr/bin/env bash
@@ -379,13 +391,17 @@ fi
 mkdir -p "$RUN_TMP/no-network"
 cat >"$RUN_TMP/no-network/ping" <<'EOF'
 #!/bin/sh
+printf 'ping\n' >>"$KIOSK_TEST_PING_LOG"
 sleep 30
 exit 1
 EOF
 chmod +x "$RUN_TMP/no-network/ping"
+export KIOSK_TEST_PING_LOG="$RUN_TMP/network-probes"
 sed -i 's/^WAIT_FOR_NETWORK=n$/WAIT_FOR_NETWORK=y/' "$RPI_KIOSK_CONFIG_FILE"
 PATH="$RUN_TMP/no-network:$PATH" timeout -k 2s 6s bash "$TEST_ROOT/templates/rpi-kiosk-browser" work 2>"$RUN_TMP/network-wait.log"
 assert_count 1 'nincs hálózat 2 másodperc után' "$RUN_TMP/network-wait.log"
+PATH="$RUN_TMP/no-network:$PATH" bash "$TEST_ROOT/templates/rpi-kiosk-browser" idle
+assert_count 1 'ping' "$KIOSK_TEST_PING_LOG"
 bash "$TEST_ROOT/templates/rpi-kiosk-browser" stop
 sed -i 's/^WAIT_FOR_NETWORK=y$/WAIT_FOR_NETWORK=n/' "$RPI_KIOSK_CONFIG_FILE"
 
