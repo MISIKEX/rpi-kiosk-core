@@ -180,10 +180,11 @@ ENABLE_NETWATCH="y"
 ENABLE_NET_WAIT="n"
 ENABLE_GREETD="n"
 build_package_list
-printf '%s\n' "${INSTALL_PACKAGES[@]}" | grep -qx 'python3'
-printf '%s\n' "${INSTALL_PACKAGES[@]}" | grep -qx 'chromium'
-printf '%s\n' "${INSTALL_PACKAGES[@]}" | grep -qx 'curl'
-printf '%s\n' "${INSTALL_PACKAGES[@]}" | grep -qx 'gir1.2-gtklayershell-0.1'
+package_list="$(printf '%s\n' "${INSTALL_PACKAGES[@]}")"
+grep -Fxq 'python3' <<<"$package_list"
+grep -Fxq 'chromium' <<<"$package_list"
+grep -Fxq 'curl' <<<"$package_list"
+grep -Fxq 'gir1.2-gtklayershell-0.1' <<<"$package_list"
 assert_count 1 'systemctl --user start rpi-kiosk-offline.service &' <(build_labwc_autostart_content)
 ENABLE_NETWATCH="n"
 assert_count 0 'rpi-kiosk-offline.service' <(build_labwc_autostart_content)
@@ -342,8 +343,8 @@ EOF
 bash "$TEST_ROOT/templates/rpi-kiosk-browser" work
 work_pid="$(<"$XDG_RUNTIME_DIR/rpi-kiosk/browser-work.pid")"
 kill -0 "$work_pid"
-tr '\0' ' ' <"/proc/$work_pid/cmdline" | grep -Fq -- '--remote-debugging-address=127.0.0.1'
-tr '\0' ' ' <"/proc/$work_pid/cmdline" | grep -Fq -- '--remote-debugging-port=9222'
+grep -zFxq -- '--remote-debugging-address=127.0.0.1' "/proc/$work_pid/cmdline"
+grep -zFxq -- '--remote-debugging-port=9222' "/proc/$work_pid/cmdline"
 
 work_state="$(<"$XDG_RUNTIME_DIR/rpi-kiosk/browser-state")"
 if KIOSK_TEST_IDLE_CRASH=yes bash "$TEST_ROOT/templates/rpi-kiosk-browser" idle >/dev/null 2>&1; then
@@ -356,7 +357,7 @@ assert_equals "$work_state" "$(<"$XDG_RUNTIME_DIR/rpi-kiosk/browser-state")" "Az
 bash "$TEST_ROOT/templates/rpi-kiosk-browser" idle
 idle_pid="$(<"$XDG_RUNTIME_DIR/rpi-kiosk/browser-idle.pid")"
 kill -0 "$idle_pid"
-tr '\0' ' ' <"/proc/$idle_pid/cmdline" | grep -Fq -- '--remote-debugging-port=9223'
+grep -zFxq -- '--remote-debugging-port=9223' "/proc/$idle_pid/cmdline"
 if kill -0 "$work_pid" 2>/dev/null; then
   echo "HIBA: a work Chromium-folyamat nem állt le idle váltáskor." >&2
   exit 1
