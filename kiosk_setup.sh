@@ -110,19 +110,41 @@ collect_fleet_configuration() {
   DISPLAY_OUTPUT="$(detect_display_output)"
 }
 
+fleet_install_identity() {
+  printf '%s\n' "$CURRENT_USER" "$DISPLAY_OUTPUT"
+}
+
+verify_fleet_install_state() {
+  local pending="$1" browser_config="$2"
+  if sudo test -f "$pending"; then
+    [[ "$(sudo cat -- "$pending")" == "$(fleet_install_identity)" ]] ||
+      die "A félbeszakadt flotta telepítés más felhasználóhoz vagy kijelzőhöz tartozik."
+    if [[ -e "$browser_config" || -L "$browser_config" ]]; then
+      if [[ ! -f "$browser_config" || -L "$browser_config" ]] ||
+        ! cmp -s "$browser_config" <(printf '%s' "$(browser_environment_content)"); then
+        die "A félbeszakadt telepítés böngészőbeállításai eltérnek a flotta profiltól."
+      fi
+    fi
+  else
+    [[ ! -e "$browser_config" && ! -L "$browser_config" ]] ||
+      die "Már van kioszkbeállítás ezen a gépen. Használd az interaktív telepítőt."
+  fi
+}
+
 verify_fleet_target() {
   local model config
   [[ -r /proc/device-tree/model ]] || die "A flotta profil Raspberry Pi 4-re telepíthető."
   model="$(tr -d '\0' </proc/device-tree/model)"
   [[ "$model" == *"Raspberry Pi 4"* && "$(dpkg --print-architecture)" == "arm64" ]] ||
     die "A flotta profilhoz 64 bites Raspberry Pi 4 szükséges."
-  [[ -f /etc/rpi-issue && -f "$BOOT_CONFIG" && -f "$BOOT_CMDLINE" ]] ||
+  if [[ ! -f /etc/rpi-issue || ! -f "$BOOT_CONFIG" || ! -f "$BOOT_CMDLINE" ]] ||
+    ! mountpoint -q "$(dirname "$BOOT_CONFIG")"; then
     die "A flotta profilhoz Raspberry Pi OS Desktop szükséges, csatolt bootpartícióval."
+  fi
   # shellcheck disable=SC1091
   source /etc/os-release
   [[ "${VERSION_CODENAME:-}" == "trixie" ]] || die "A flotta profil Raspberry Pi OS Trixie rendszerhez készült."
-  [[ ! -e "$KIOSK_ETC_DIR/browser.env" ]] ||
-    die "Már van kioszkbeállítás ezen a gépen. Használd az interaktív telepítőt."
+  verify_fleet_install_state "$KIOSK_STATE_DIR/fleet-install-pending" "$KIOSK_ETC_DIR/browser.env"
   [[ "$(systemctl get-default)" == "graphical.target" ]] &&
     systemctl is-enabled --quiet lightdm.service &&
     [[ -f /usr/share/wayland-sessions/rpd-labwc.desktop ]] ||
@@ -174,6 +196,9 @@ apply_configuration() {
   fi
   apply_package_changes
   prepare_managed_directories
+  if is_yes "$1"; then
+    write_root_content "$KIOSK_STATE_DIR/fleet-install-pending" 0600 "$(fleet_install_identity)"
+  fi
 
   apply_session_module
   apply_browser_module
@@ -183,6 +208,7 @@ apply_configuration() {
   apply_labwc_autostart
 
   verify_installation
+  remove_state_flag "fleet-install-pending"
   rm -f -- "$HOME_DIR/rpi-kiosk-install-error.log"
 }
 

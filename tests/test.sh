@@ -35,6 +35,40 @@ if python3 templates/rpi-kiosk-chromium-health.py 70000 >/dev/null 2>&1; then
   exit 1
 fi
 
+# Chromium may list a browser error page before the kiosk tab.
+python3 - <<'PY'
+from contextlib import redirect_stdout
+from io import BytesIO, StringIO
+import json
+import runpy
+from unittest.mock import MagicMock, patch
+
+check = runpy.run_path("templates/rpi-kiosk-chromium-health.py")
+targets = [
+    {"type": "page", "webSocketDebuggerUrl": f"ws://127.0.0.1:9222/{index}"}
+    for index in range(3)
+]
+page_states = [
+    {"href": "chrome-error://chromewebdata/", "readyState": "complete"},
+    {"href": "https://kiosk.example/loading", "readyState": "loading"},
+    {"href": "https://kiosk.example/ready", "readyState": "interactive"},
+]
+frames = [
+    (1, json.dumps({"id": 1, "result": {"result": {"value": json.dumps(state)}}}).encode())
+    for state in page_states
+]
+connection = MagicMock()
+connection.recv.return_value = b"HTTP/1.1 101 Switching Protocols\r\n\r\n"
+output = StringIO()
+with patch("urllib.request.urlopen", return_value=BytesIO(json.dumps(targets).encode())), \
+     patch("socket.create_connection", return_value=connection) as connect, \
+     patch.dict(check["main"].__globals__, {"recv_frame": MagicMock(side_effect=frames)}), \
+     redirect_stdout(output):
+    assert check["main"]() == 0
+assert connect.call_count == len(targets)
+assert output.getvalue() == "https://kiosk.example/ready\n"
+PY
+
 grep -Fq 'Storage=persistent' templates/journald/90-rpi-kiosk-persistent.conf
 grep -Fq 'SystemMaxUse=64M' templates/journald/90-rpi-kiosk-persistent.conf
 grep -Fq -- '--remote-debugging-address=127.0.0.1' templates/rpi-kiosk-browser
@@ -73,6 +107,10 @@ source "$TEST_ROOT/modules/packages.sh"
 source "$TEST_ROOT/modules/hardware.sh"
 # shellcheck source=modules/appearance.sh
 source "$TEST_ROOT/modules/appearance.sh"
+# shellcheck source=modules/browser.sh
+source "$TEST_ROOT/modules/browser.sh"
+# shellcheck source=modules/session.sh
+source "$TEST_ROOT/modules/session.sh"
 
 RUN_TMP="$(mktemp -d)"
 HOME_DIR="$RUN_TMP/home"
@@ -219,6 +257,90 @@ if (update_managed_block "$managed_file" "új tartalom" n 0644) >/dev/null 2>&1;
   exit 1
 fi
 cmp "$RUN_TMP/unclosed-block" "$managed_file"
+
+malformed_autostart="$HOME_DIR/.config/labwc/autostart"
+mkdir -p "$(dirname "$malformed_autostart")"
+cp "$managed_file" "$malformed_autostart"
+if (apply_labwc_autostart) >/dev/null 2>&1; then
+  echo "HIBA: a telepítő elfogadott egy lezáratlan labwc autostart blokkot." >&2
+  exit 1
+fi
+cmp "$managed_file" "$malformed_autostart"
+
+printf '#!/bin/sh\nswayidle timeout 600 "wlopm --off HDMI-A-1" &\n' >"$malformed_autostart"
+(
+  ENABLE_BROWSER="n"
+  apply_labwc_autostart
+) >/dev/null
+assert_count 1 'swayidle timeout 600 "wlopm --off HDMI-A-1"' "$malformed_autostart"
+
+bad_cmdline="$RUN_TMP/bad-cmdline.txt"
+printf '\nroot=PARTUUID=example rootwait rw\n' >"$bad_cmdline"
+cp "$bad_cmdline" "$RUN_TMP/bad-cmdline-original"
+if (
+  BOOT_CMDLINE="$bad_cmdline"
+  sudo() {
+    [[ "$1" == "cat" || "$1" == "tee" ]] || return 1
+    [[ "$2" == "$bad_cmdline" ]] || return 1
+    "$@"
+  }
+  apply_cmdline_settings
+) >/dev/null 2>&1; then
+  echo "HIBA: a telepítő elfogadott egy hibás cmdline.txt fájlt." >&2
+  exit 1
+fi
+cmp "$bad_cmdline" "$RUN_TMP/bad-cmdline-original"
+
+sed -n -e '/^fleet_install_identity() {$/,/^}$/p' \
+       -e '/^verify_fleet_install_state() {$/,/^}$/p' \
+       "$TEST_ROOT/kiosk_setup.sh" >"$RUN_TMP/fleet-state-functions"
+(
+  # shellcheck disable=SC1091
+  source "$RUN_TMP/fleet-state-functions"
+  # Called by the sourced verify_fleet_install_state.
+  # shellcheck disable=SC2329
+  sudo() { "$@"; }
+  CURRENT_USER="fixture-user"
+  DISPLAY_OUTPUT="HDMI-A-1"
+  pending="$RUN_TMP/fleet-pending"
+  browser_config="$RUN_TMP/fleet-browser.env"
+  verify_fleet_install_state "$pending" "$browser_config"
+  printf '%s' "$(browser_environment_content)" >"$browser_config"
+  if (verify_fleet_install_state "$pending" "$browser_config") 2>/dev/null; then
+    echo "HIBA: a flotta profil elfogadott egy meglévő kioszkbeállítást." >&2
+    exit 1
+  fi
+  fleet_install_identity >"$pending"
+  verify_fleet_install_state "$pending" "$browser_config"
+  printf '\nWORK_URL=https://custom.example\n' >>"$browser_config"
+  if (verify_fleet_install_state "$pending" "$browser_config") 2>/dev/null; then
+    echo "HIBA: a megismételt flotta telepítés elfogadott egy eltérő böngészőbeállítást." >&2
+    exit 1
+  fi
+)
+
+# Fake sudo and systemctl stay inside this fixture.
+# shellcheck disable=SC2329,SC2032
+(
+  has_state_flag() { [[ "$1" == "greetd-managed" ]]; }
+  sudo() {
+    case "$*" in
+      'systemctl disable greetd.service') return 0 ;;
+      'systemctl enable lightdm.service') return 23 ;;
+      'systemctl enable greetd.service') : >"$RUN_TMP/greetd-restored" ;;
+      *) return 1 ;;
+    esac
+  }
+  systemctl() { [[ "$*" == "cat lightdm.service" ]]; }
+  remove_root_file() { : >"$RUN_TMP/greetd-state-removed"; }
+  remove_state_flag() { : >"$RUN_TMP/greetd-state-removed"; }
+  if disable_managed_greetd_session >/dev/null 2>&1; then
+    echo "HIBA: a telepítő sikeresnek jelezte a sikertelen LightDM-visszaállítást." >&2
+    exit 1
+  fi
+  test -f "$RUN_TMP/greetd-restored"
+  test ! -e "$RUN_TMP/greetd-state-removed"
+)
 
 if (ask_yes_no "Alkalmazzuk?" y </dev/null) >/dev/null 2>&1; then
   echo "HIBA: a telepítő a válasz hiányát jóváhagyásként értelmezte." >&2
@@ -402,9 +524,18 @@ sed -i 's/^WAIT_FOR_NETWORK=n$/WAIT_FOR_NETWORK=y/' "$RPI_KIOSK_CONFIG_FILE"
 PATH="$RUN_TMP/no-network:$PATH" timeout -k 2s 6s bash "$TEST_ROOT/templates/rpi-kiosk-browser" work 2>"$RUN_TMP/network-wait.log"
 assert_count 1 'nincs hálózat 2 másodperc után' "$RUN_TMP/network-wait.log"
 PATH="$RUN_TMP/no-network:$PATH" bash "$TEST_ROOT/templates/rpi-kiosk-browser" idle
+previous_idle_pid="$(<"$XDG_RUNTIME_DIR/rpi-kiosk/browser-idle.pid")"
+sed -i 's/^IDLE_ENABLED=y$/IDLE_ENABLED=n/' "$RPI_KIOSK_CONFIG_FILE"
+PATH="$RUN_TMP/no-network:$PATH" bash "$TEST_ROOT/templates/rpi-kiosk-browser" force-restart
+grep -q '^work:' "$XDG_RUNTIME_DIR/rpi-kiosk/browser-state"
+if kill -0 "$previous_idle_pid" 2>/dev/null; then
+  echo "HIBA: a letiltott idle Chromium a helyreállítás után is fut." >&2
+  exit 1
+fi
 assert_count 1 'ping' "$KIOSK_TEST_PING_LOG"
 bash "$TEST_ROOT/templates/rpi-kiosk-browser" stop
-sed -i 's/^WAIT_FOR_NETWORK=y$/WAIT_FOR_NETWORK=n/' "$RPI_KIOSK_CONFIG_FILE"
+sed -i -e 's/^IDLE_ENABLED=n$/IDLE_ENABLED=y/' \
+       -e 's/^WAIT_FOR_NETWORK=y$/WAIT_FOR_NETWORK=n/' "$RPI_KIOSK_CONFIG_FILE"
 
 cp "$RPI_KIOSK_CONFIG_FILE" "$RUN_TMP/browser-good.env"
 sed -i 's/WORK_DEBUG_PORT=9222/WORK_DEBUG_PORT=70000/' "$RPI_KIOSK_CONFIG_FILE"
@@ -520,11 +651,21 @@ sed '/^browser_pid=""$/,$d' "$TEST_ROOT/templates/rpi-kiosk-netwatch" >"$net_tes
   # shellcheck disable=SC1091
   source "$net_test/browser-watch-functions"
   step=0
+  fixture_mode=work
   graphical_session_ready() { return 0; }
-  current_mode() { printf 'work\n'; }
-  renderer_healthy() { ((step == 1)); }
+  current_mode() { printf '%s\n' "$fixture_mode"; }
+  renderer_healthy() {
+    if ((step == 8)); then
+      printf '%s\n' "$1" >>"$RUNTIME_DIRECTORY/mode-probes"
+      fixture_mode=idle
+    fi
+    ((step == 1))
+  }
   site_available() { ((step < 2 || step >= 7)); }
-  restart_browser() { printf 'restart\n' >>"$RUNTIME_DIRECTORY/browser-restarted"; }
+  restart_browser() {
+    printf 'restart\n' >>"$RUNTIME_DIRECTORY/browser-restarted"
+    ((step == 7))
+  }
   log_message() { :; }
   sleep() {
     case "$step" in
@@ -532,10 +673,15 @@ sed '/^browser_pid=""$/,$d' "$TEST_ROOT/templates/rpi-kiosk-netwatch" >"$net_tes
         test ! -e "$RUNTIME_DIRECTORY/site-ready"
         test ! -e "$RUNTIME_DIRECTORY/browser-restarted"
         ;;
-      1|7) test -f "$RUNTIME_DIRECTORY/site-ready" ;;
+      1|[7-9]) test -f "$RUNTIME_DIRECTORY/site-ready" ;;
+      10) test ! -e "$RUNTIME_DIRECTORY/site-ready" ;;
     esac
     if ((step == 7)); then
       assert_count 1 'restart' "$RUNTIME_DIRECTORY/browser-restarted"
+    elif ((step == 8)); then
+      assert_equals $'work\nidle' "$(<"$RUNTIME_DIRECTORY/mode-probes")" "Nézetváltáskor az új renderert vizsgálja"
+    elif ((step == 10)); then
+      assert_count 2 'restart' "$RUNTIME_DIRECTORY/browser-restarted"
       exit 0
     fi
     step=$((step + 1))

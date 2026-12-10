@@ -258,9 +258,15 @@ apply_labwc_autostart() {
   section "labwc automatikus indítás"
   local autostart="$HOME_DIR/.config/labwc/autostart"
   local content
+  if [[ -f "$autostart" ]]; then
+    strip_managed_blocks "$autostart" /dev/null ||
+      die "Hibás kezelt blokk, a fájl megőrizve: $autostart"
+  fi
   install -d -m 0755 "$(dirname "$autostart")"
   ensure_autostart_shebang "$autostart"
-  disable_conflicting_screen_blanking "$autostart"
+  if is_yes "$ENABLE_BROWSER"; then
+    disable_conflicting_screen_blanking "$autostart"
+  fi
   content="$(build_labwc_autostart_content)"
   update_managed_block "$autostart" "$content" n 0755
   success "labwc autostart frissítve duplikáció nélkül."

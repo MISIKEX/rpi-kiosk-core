@@ -41,7 +41,9 @@ tmpdir="$(mktemp -d)" && (
 ```
 
 Az összegzés telepítés nélkül is megtekinthető a `bash kiosk_setup.sh --fleet --plan`
-paranccsal. Már konfigurált gépen a `bash kiosk_setup.sh` interaktív útvonalat
+paranccsal. Félbeszakadt flotta telepítés után ugyanazzal a felhasználóval,
+kijelzővel és flotta-beállításokkal a `--fleet` újra futtatható.
+Már konfigurált gépen a `bash kiosk_setup.sh` interaktív útvonalat
 használd, ahol a gép egyedi opciói megadhatók.
 
 Mindhárom kép a forrás része:

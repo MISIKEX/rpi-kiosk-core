@@ -446,7 +446,7 @@ verify_installation() {
     die "A labwc autostart kezelt blokkjainak száma nem egy: $managed_count"
   [[ "$legacy_count" == "0" ]] ||
     die "Régi KIOSKPARANCS blokk maradt a labwc autostart fájlban."
-  if grep -Eqi 'swayidle.*wlopm[[:space:]]+--off' "$autostart"; then
+  if is_yes "$ENABLE_BROWSER" && grep -Eqi 'swayidle.*wlopm[[:space:]]+--off' "$autostart"; then
     die "A Raspberry Pi OS kijelző-kikapcsoló swayidle sora még aktív."
   fi
 

@@ -107,7 +107,7 @@ def websocket_runtime_check(ws_url):
             "id": 1,
             "method": "Runtime.evaluate",
             "params": {
-                "expression": "JSON.stringify({readyState:document.readyState,href:location.href,now:Date.now()})",
+                "expression": "JSON.stringify({readyState:document.readyState,href:location.href})",
                 "returnByValue": True,
             },
         }
@@ -134,10 +134,15 @@ def websocket_runtime_check(ws_url):
             if not value:
                 raise RuntimeError("A renderer nem adott értelmezhető választ")
             page_state = json.loads(value)
-            if not page_state.get("href"):
-                raise RuntimeError("A renderer URL-je üres")
-            print(page_state.get("href", ""))
-            return
+            href = page_state.get("href")
+            if not isinstance(href, str):
+                raise RuntimeError("A renderer URL-je hiányzik")
+            page_url = urllib.parse.urlsplit(href)
+            if page_url.scheme not in {"http", "https"} or not page_url.hostname:
+                raise RuntimeError("A renderer nem weboldalt jelenít meg")
+            if page_state.get("readyState") not in {"interactive", "complete"}:
+                raise RuntimeError("A renderer még tölti az oldalt")
+            return href
     finally:
         sock.close()
 
@@ -157,7 +162,7 @@ def main():
     last_error = None
     for target in pages:
         try:
-            websocket_runtime_check(target["webSocketDebuggerUrl"])
+            print(websocket_runtime_check(target["webSocketDebuggerUrl"]))
             return 0
         except Exception as exc:
             last_error = exc

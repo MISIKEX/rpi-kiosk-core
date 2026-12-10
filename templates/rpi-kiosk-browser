@@ -83,7 +83,9 @@ if [[ "$requested_mode" == "force-restart" ]]; then
   if [[ -r "$STATE_FILE" ]]; then
     saved_state="$(<"$STATE_FILE")"
     saved_mode="${saved_state%%:*}"
-    [[ "$saved_mode" == "work" || "$saved_mode" == "idle" ]] && requested_mode="$saved_mode"
+    if [[ "$saved_mode" == "idle" && "$IDLE_ENABLED" == "y" ]]; then
+      requested_mode="idle"
+    fi
   fi
 fi
 readonly MODE="$requested_mode"

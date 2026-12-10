@@ -195,7 +195,7 @@ restart_browser() {
 
 watch_browser() {
   local browser_fail_count=0 browser_restart_failures=0
-  local site_was_down=0 last_mode="" mode site_up
+  local site_was_down=0 last_mode="" mode site_up renderer_up
 
   while true; do
     if ! graphical_session_ready; then
@@ -235,10 +235,19 @@ watch_browser() {
       if restart_browser && [[ "$(current_mode)" == "$mode" ]]; then
         screen_ready site-ready yes
       fi
-    elif renderer_healthy "$mode"; then
-      if [[ "$(current_mode)" == "$mode" ]]; then
-        screen_ready site-ready yes
-      fi
+      sleep "$CHECK_INTERVAL_SECONDS"
+      continue
+    fi
+
+    renderer_up=no
+    if renderer_healthy "$mode"; then
+      renderer_up=yes
+    fi
+    if [[ "$(current_mode)" != "$mode" ]]; then
+      continue
+    fi
+    if [[ "$renderer_up" == "yes" ]]; then
+      screen_ready site-ready yes
       browser_fail_count=0
       browser_restart_failures=0
     else
@@ -247,6 +256,7 @@ watch_browser() {
         log_message "Chromium renderer nem válaszol; ellenőrzési sorozat elindult."
       fi
       if ((browser_fail_count >= BROWSER_FAIL_CHECKS)); then
+        screen_ready site-ready no
         if restart_browser; then
           if [[ "$(current_mode)" == "$mode" ]]; then
             screen_ready site-ready yes

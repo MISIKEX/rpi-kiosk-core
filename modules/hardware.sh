@@ -91,8 +91,13 @@ apply_cmdline_settings() {
     previous_consoleblank="$(state_value "$state_file" PREVIOUS_CONSOLEBLANK)"
   fi
 
-  local line
-  line="$(sudo cat "$BOOT_CMDLINE" | tr -d '\r' | head -n 1)"
+  local original="$RUN_TMP/cmdline-original" line
+  local -a lines
+  sudo cat "$BOOT_CMDLINE" >"$original"
+  mapfile -t lines <"$original"
+  [[ "${#lines[@]}" == "1" && "${lines[0]}" == *[![:space:]]* ]] ||
+    die "A cmdline.txt pontosan egy nem üres sort tartalmazhat. A fájl megőrizve: $BOOT_CMDLINE"
+  line="${lines[0]%$'\r'}"
 
   # A korábbi telepítő minden console= bejegyzést console=tty3-ra cserélt.
   # Ezt célzottan migráljuk vissza tty1-re, más (például soros) konzolt nem érintve.

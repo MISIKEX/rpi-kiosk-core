@@ -74,11 +74,13 @@ disable_managed_greetd_session() {
     return 0
   fi
 
-  run_optional_step "Korábban kezelt greetd letiltása" \
-    sudo systemctl disable greetd.service
+  run_step "Korábban kezelt greetd letiltása" \
+    sudo systemctl disable greetd.service || return "$?"
   if systemctl cat lightdm.service >/dev/null 2>&1; then
-    run_optional_step "LightDM visszaengedélyezése" \
-      sudo systemctl enable lightdm.service
+    if ! run_step "LightDM visszaengedélyezése" sudo systemctl enable lightdm.service; then
+      run_optional_step "greetd visszaengedélyezése" sudo systemctl enable greetd.service
+      return 1
+    fi
   fi
   if sudo test -f "$KIOSK_STATE_DIR/greetd-config.backup"; then
     sudo install -D -m 0644 \
