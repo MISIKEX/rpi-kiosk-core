@@ -25,7 +25,7 @@ Tailscale-hozzáférést az adott géphez külön kell beállítani.
 
 A telepítő már az első futáskor törli a `cmdline.txt` összes korábbi `video=` értékét. Rögzített felbontásnál a kiválasztott kijelzőmódot írja be. A `splash` és `plymouth.ignore-serial-consoles` paramétereket is törli, és csak bekapcsolt splash esetén írja vissza. Ha egyedi kijelzőmódot használsz, telepítés előtt jegyezd fel. A további bootmódosításokat a [kezelt konfigurációk leírása](docs/ARCHITECTURE.md#kezelt-konfigurációk) részletezi.
 
-A telepítő ideiglenes könyvtárba klónozza a projektet. A futás végén a teljes forráskönyvtár automatikusan törlődik:
+Az alábbi parancs ideiglenes könyvtárba klónozza a projektet, a telepítő kilépésekor pedig eltávolítja ezt a klónt.
 
 ```bash
 tmpdir="$(mktemp -d)" && (
@@ -41,8 +41,10 @@ tmpdir="$(mktemp -d)" && (
 ```
 
 Az összegzés telepítés nélkül is megtekinthető a `bash kiosk_setup.sh --fleet --plan`
-paranccsal. Félbeszakadt flotta telepítés után ugyanazzal a felhasználóval,
-kijelzővel és flotta-beállításokkal a `--fleet` újra futtatható.
+paranccsal. A telepítő a jóváhagyás után, a csomagtelepítés előtt követeli meg a 64 bites
+Pi 4-et, a csatolt bootpartíciót és a kioszkfelhasználó LightDM/labwc automatikus bejelentkezését.
+Félbeszakadt flottatelepítés után ugyanazzal a felhasználóval, kijelzővel és flotta-beállításokkal
+a `--fleet` újra futtatható.
 Már konfigurált gépen a `bash kiosk_setup.sh` interaktív útvonalat
 használd, ahol a gép egyedi opciói megadhatók.
 
@@ -113,7 +115,7 @@ az egyedi témát, és újraépíti az initramfs-t.
 
 ## Tartósan telepített elemek
 
-A TEMP könyvtár törlődik. Csak a működéshez szükséges, név szerint kezelt elemek maradnak:
+A telepített fájlok a következő helyekre kerülnek.
 
 - `/etc/rpi-kiosk/` – kioszkbeállítások
 - `/var/lib/rpi-kiosk/` – minimális állapot és visszaállítási információ
