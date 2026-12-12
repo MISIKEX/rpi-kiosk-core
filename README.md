@@ -74,7 +74,7 @@ A watchdog nem csak azt ellenőrzi, hogy van-e internetkapcsolat. A Chromium ren
 Alapértelmezett működés:
 
 - internetellenőrzés 30 másodpercenként, a Chromium ellenőrzésétől függetlenül;
-- legfeljebb 5 perc folyamatos teljes internetkimaradás után kényszerített rendszer-újraindítás;
+- tartós internetkimaradáskor a watchdog az első sikertelen próba kezdetétől számított 5 perc elteltével kényszerített rendszer-újraindítást kér;
 - elérhető kioszkoldal mellett 3 egymást követő renderer-hiba után Chromium `force-restart`;
 - 3 egymást követő sikertelen Chromium-helyreállítás után kényszerített rendszer-újraindítás;
 - a systemd hardveres reboot-watchdog 30 másodperc után reseteli a Pi-t, ha a szabályos reboot a végső leállítási fázisban beragad;
@@ -115,9 +115,12 @@ az egyedi témát, és újraépíti az initramfs-t.
 
 ## Tartósan telepített elemek
 
-A telepített fájlok a következő helyekre kerülnek.
+A telepítő a kiválasztott moduloktól függően a következő helyeken kezeli a fájlokat.
 
 - `/etc/rpi-kiosk/` – kioszkbeállítások
+- `/etc/chromium/policies/managed/99-rpi-kiosk.json` – a kioszkböngésző Chromium-házirendje
+- `/etc/greetd/config.toml` – automatikus bejelentkezés a greetd modul használatakor
+- `/etc/rc_keymaps/rpi-kiosk-cec.toml` – a HDMI-CEC távirányító gombkiosztása
 - `/var/lib/rpi-kiosk/` – minimális állapot és visszaállítási információ
 - `/usr/local/bin/rpi-kiosk-*` – futó segédprogramok
 - `/usr/local/libexec/rpi-kiosk-chromium-health` – Chromium renderer health-check

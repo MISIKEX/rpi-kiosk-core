@@ -77,10 +77,13 @@ Elérhető kioszkoldal mellett ismétlődő renderer-hiba esetén a watchdog meg
 A böngésző a grafikus felhasználó külön systemd scope-jában fut, így a
 watchdog-szolgáltatás újraindítása közben is futva marad.
 Három sikertelen helyreállítás után a `systemctl --force reboot` parancsot kéri.
-Az internetellenőrzés külön fut a Chromium helyreállításától. A teljes
-kimaradás határidejét a rendszer monoton üzemideje alapján számolja, és
-legfeljebb 5 perc után ugyancsak kényszerített újraindítást kér.
-A működő internetpróba nullázza a számlálót.
+Az internetellenőrzés a Chromium helyreállításától függetlenül fut.
+Alapértelmezés szerint 30 másodpercenként indul próba, így a kimaradás
+kezdetétől az első sikertelen próba indításáig közel 30 másodperc is eltelhet.
+A watchdog a rendszer monoton üzemideje alapján az első sikertelen próba
+kezdetétől számítja a beállított 1–5 perces határidőt (alapérték 5 perc).
+A sikeres próba törli a határidőt. Ha a kimaradás a határidőig tart,
+a watchdog kényszerített újraindítást kér.
 
 ## Diagnosztika és boot
 
