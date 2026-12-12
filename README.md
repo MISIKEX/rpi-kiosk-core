@@ -134,15 +134,13 @@ A telepített fájlok a következő helyekre kerülnek.
 
 A `run_step` által futtatott parancs hibájánál a telepítő megpróbálja annak kimenetét a `~/rpi-kiosk-install-error.log` fájlba menteni. A közvetlenül jelzett hibák, például a végellenőrzéskor észlelt hiányzó fájlok üzenetei csak a terminálban jelennek meg. Sikeres telepítéskor a telepítő törli a korábbi hibanaplót.
 
-## Helyi fejlesztés natív Ubuntun
+## Fejlesztés és ellenőrzés
 
-A fejlesztői munkafa `/home/misikex/Projektek/rpi-kiosk-core`, a munkaállomás natív Ubuntu 26.10 Desktop GNOME, `misikex` felhasználóval és `codex` gépnévvel. A grafikus Codexből a projekt gyökerében futtasd a natív Linux Git-, Bash-, Python- és helyi tesztparancsokat. A napi fejlesztéshez nincs WSL- vagy PowerShell-köztes réteg; Windows csak távoli kliens lehet.
-
-A rendszer `/usr/bin/python3` interpreterét (Ubuntu Python 3.14.8) ne cseréld le. A külön `python3.15` az uv által kezelt CPython 3.15.2; szükséges helyi Python-függőséget elkülönített virtuális környezetbe telepíts. Ezek a munkaállomás eszközei, nem módosítják a Pi telepítőjének rendszer-Pythonját vagy célrendszerét.
+Linuxon a projekt gyökeréből futtasd a helyi ellenőrzéseket Git, Bash és Python 3 használatával.
+A helyi Python-függőségeket külön virtuális környezetbe telepítsd.
+A fejlesztői gép és a Pi rendszer-Pythonját hagyd érintetlenül.
 
 A telepítő célja továbbra is a saját Raspberry Pi hardver. A teljes telepítőt ne futtasd a fejlesztői munkaállomáson: a Pi OS, boot-, GPIO-, kijelző-, Wayland- és eszközfüggő viselkedést csak a külön kijelölt céleszköz igazolhatja. Hardvertelepítő csak külön telepítési kérésre futtatható; a helyi klón létrehozása nem telepítési felhatalmazás.
-
-## Fejlesztés és ellenőrzés
 
 ```bash
 bash tests/test.sh
