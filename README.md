@@ -25,12 +25,26 @@ Tailscale-hozzáférést az adott géphez külön kell beállítani.
 
 A telepítő már az első futáskor törli a `cmdline.txt` összes korábbi `video=` értékét. Rögzített felbontásnál a kiválasztott kijelzőmódot írja be. A `splash` és `plymouth.ignore-serial-consoles` paramétereket is törli, és csak bekapcsolt splash esetén írja vissza. Ha egyedi kijelzőmódot használsz, telepítés előtt jegyezd fel. A további bootmódosításokat a [kezelt konfigurációk leírása](docs/ARCHITECTURE.md#kezelt-konfigurációk) részletezi.
 
-Az alábbi parancs ideiglenes könyvtárba klónozza a projektet, a telepítő kilépésekor pedig eltávolítja ezt a klónt.
+Az alábbi parancs ideiglenes könyvtárba klónozza a projektet. Kilépéskor csak az eredeti útvonalon és azonosítóval megtalált klónt távolítja el. A telepített beállítások és a `/var/lib/rpi-kiosk/` visszaállítási adatai megmaradnak.
 
 ```bash
-tmpdir="$(mktemp -d)" && (
+(
   set -e
-  trap 'cd ~; rm -rf "$tmpdir"' EXIT
+  tmpdir="$(mktemp -d /tmp/rpi-kiosk.XXXXXXXX)"
+  clone_id="$(stat -c '%d:%i' -- "$tmpdir")"
+  readonly tmpdir clone_id
+  cleanup_clone() {
+    cd / || exit 1
+    if [[ "$tmpdir" =~ ^/tmp/rpi-kiosk\.[a-zA-Z0-9]{8}$ && -d "$tmpdir" &&
+          "$(realpath -e -- "$tmpdir")" == "$tmpdir" &&
+          "$(stat -c '%d:%i' -- "$tmpdir")" == "$clone_id" ]]; then
+      rm -rf -- "$tmpdir"
+    else
+      printf 'A könyvtár azonossága nem igazolható, a törlés kimaradt. %s\n' "$tmpdir" >&2
+      exit 1
+    fi
+  }
+  trap cleanup_clone EXIT
 
   echo "TEMP mappa: $tmpdir"
   git clone --depth 1 https://github.com/MISIKEX/rpi-kiosk-core.git "$tmpdir"
