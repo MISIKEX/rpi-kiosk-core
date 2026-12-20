@@ -16,21 +16,25 @@
 ## Könyvtárak
 
 ```text
-kiosk_setup.sh                         Interaktív vezérlő és telepítési sorrend
+kiosk_setup.sh                         Interaktív beállítás, flottaprofil és telepítési sorrend
 lib/core.sh                            Naplózás, kérdések, validáció, fájlműveletek
 modules/packages.sh                    APT-csomagok és függőségek
 modules/session.sh                     labwc, seatd, greetd/LightDM
 modules/browser.sh                     Chromium-konfiguráció és policy
 modules/appearance.sh                  háttér, splash, kurzor, labwc autostart
-modules/hardware.sh                    bootparaméterek, kijelző, hang, CEC
+modules/hardware.sh                    bootparaméterek, kijelző, hang, CEC, Wi-Fi és hardveres watchdog
 modules/netwatch.sh                    internet + Chromium renderer watchdog és journal
+_assets/                               választható háttérkép és Plymouth bootlogó
+templates/kiosk-halozatikapcsolat.jpg  a helyi offline képernyő képe
 templates/rpi-kiosk-browser            work/idle Chromium folyamatvezérlő
 templates/rpi-kiosk-netwatch           futó watchdog
 templates/rpi-kiosk-chromium-health.py renderer JavaScript health-check
-templates/rpi-kiosk-offline.py          helyi Wayland offline képernyő
+templates/rpi-kiosk-offline.py         helyi Wayland offline képernyő
+templates/cec/                         HDMI-CEC gombkiosztás és beállítóprogram
 templates/journald/                    korlátozott persistent journal
+templates/networkmanager/              Wi-Fi-energiatakarékosság beállítása
 templates/plymouth/                    saját rpi-kiosk Plymouth téma
-templates/systemd/                     kezelt systemd egységek
+templates/systemd/                     rendszer- és felhasználói szolgáltatások, hardveres watchdog
 tests/test.sh                          statikus, higiéniai és funkcionális ellenőrzés
 ```
 
@@ -38,18 +42,19 @@ tests/test.sh                          statikus, higiéniai és funkcionális el
 
 ```text
 preflight
-  → összes válasz begyűjtése
-  → URL- és értékvalidálás
-  → függő opciók normalizálása
-  → terv megjelenítése
+  → interaktív kérdések és értékellenőrzés vagy a --fleet profil betöltése
+  → terv megjelenítése (--plan esetén itt véget ér)
   → felhasználói jóváhagyás
+  → adminisztrátori jogosultság és --fleet esetén a célgép ellenőrzése
   → egyesített csomagtelepítés
   → modulok alkalmazása
   → systemd- és fájlellenőrzés
   → opcionális reboot
 ```
 
-Rendszermódosítás nem történik addig, amíg az összes kérdésre nincs érvényes válasz, a függőségek nincsenek konzisztens állapotban, és a felhasználó nem hagyta jóvá az összegzést.
+Az interaktív ág a válaszok alapján egyezteti a modulok függőségeit. A `--fleet` profilnál a [telepítő](../kiosk_setup.sh) csak jóváhagyás után, a csomagműveletek előtt ellenőrzi a Pi 4 hardvert, az arm64 architektúrát, a Trixie rendszert, a csatolt bootpartíciót és a LightDM automatikus labwc-bejelentkezését. A `--fleet --plan` előnézetből ezért még nem derül ki, hogy a gép alkalmas-e a telepítésre.
+
+A flottaprofil a csomagműveletek után a `/var/lib/rpi-kiosk/fleet-install-pending` fájlban rögzíti a felhasználót és a kijelzőt. Folytatáskor ezeknek és az esetleg már létrejött `/etc/rpi-kiosk/browser.env` tartalmának egyezniük kell. A sikeres végellenőrzés törli a jelzőt. Már beállított gépen az interaktív telepítőt használd.
 
 ## Kezelt konfigurációk
 
