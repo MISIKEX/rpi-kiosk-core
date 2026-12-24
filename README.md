@@ -153,6 +153,8 @@ A `run_step` által futtatott parancs hibájánál a telepítő megpróbálja an
 
 ## Fejlesztés és ellenőrzés
 
+Frissítés ellenőrzésekor a [csomagválasztásból](modules/packages.sh) és az engedélyezett modulokból indulj ki. A Chromium, a labwc/Wayland, a watchdog Python-környezete és a választható modulok függőségei mellett vizsgáld a [CI eszközeit](.github/workflows/ci.yml) is. A támogatott Raspberry Pi OS csomagjait vedd alapul. A telepítő forrása önmagában nem igazolja egy adott Pi futó verzióit.
+
 Linuxon a projekt gyökeréből futtasd a helyi ellenőrzéseket Git, Bash és Python 3 használatával.
 A helyi Python-függőségeket külön virtuális környezetbe telepítsd.
 A fejlesztői gép és a Pi rendszer-Pythonját hagyd érintetlenül.
